@@ -1,0 +1,197 @@
+name: Fork arm64 seed build
+
+# Fork build: arm64-v8a only, core plugins (ui/media3/java/quickjs/python) embedded as
+# seed packages and preinstalled on first launch, applicationId changed so the
+# build coexists with the official app. Signing uses the ANDROID_KEYSTORE_*
+# secrets when configured; otherwise an ephemeral key is generated so CI can
+# still verify compilation and package size (artifacts are then test-only and
+# cannot upgrade a build signed with a different key).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish a prerelease with the APK and arm64 plugins'
+        type: boolean
+        default: false
+
+concurrency:
+  group: fork-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build arm64 seed APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_DATE_EPOCH: '0'
+      PYTHONHASHSEED: '0'
+      ANDROID_BUILD_TOOLS: '36.0.0'
+      SEED_PLUGINS: 'ui,media3,java,quickjs,python'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9.0.LTS'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
+      - name: Install Android build tools
+        run: >-
+          sdkmanager --sdk_root="$ANDROID_HOME"
+          'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS"
+          'ndk;28.2.13676358' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Pin Python packaging toolchain
+        run: |
+          python -m pip install --disable-pip-version-check --no-input --no-cache-dir \
+            'pip==26.2' 'setuptools==84.1.0'
+          python -m pip --version
+      - name: Build portable Python dependency wheel
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/build/pywheels"
+          python -m pip wheel --no-deps --no-build-isolation --no-cache-dir \
+            --wheel-dir "$GITHUB_WORKSPACE/build/pywheels" 'jsonpath==0.82.2'
+      - name: Prepare signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            python3 tools/ci/prepare-signing.py
+            # Secret keystore is PKCS12; convert to JKS for the signing config.
+            keytool -importkeystore -noprompt \
+              -srckeystore "$RUNNER_TEMP/koreplay-release.jks" -srcstoretype PKCS12 \
+              -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -srcalias "$ANDROID_KEY_ALIAS" -srckeypass "$ANDROID_KEY_PASSWORD" \
+              -destkeystore "$RUNNER_TEMP/whalefall-release.jks" -deststoretype JKS \
+              -deststorepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -destalias "$ANDROID_KEY_ALIAS" -destkeypass "$ANDROID_KEY_PASSWORD" >/dev/null
+            sed -i "s#^storeFile=.*#storeFile=$RUNNER_TEMP/whalefall-release.jks#" keystore.properties
+            echo "mode=release-secrets" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets not configured; generating an ephemeral signing key for this test build"
+            store_pass="$(openssl rand -hex 24)"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/fork-ephemeral.jks" \
+              -storepass "$store_pass" -keypass "$store_pass" \
+              -alias koreplay-fork -keyalg RSA -keysize 2048 -validity 3650 \
+              -dname "CN=Koreplay Fork Ephemeral, O=hjdhnx, C=CN" >/dev/null
+            {
+              echo "storeFile=$RUNNER_TEMP/fork-ephemeral.jks"
+              echo "storePassword=$store_pass"
+              echo "keyAlias=koreplay-fork"
+              echo "keyPassword=$store_pass"
+            } > keystore.properties
+            echo "mode=ephemeral" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Generate fork component versions
+        run: |
+          python3 - <<'PY'
+          import json, os
+          run = int(os.environ["GITHUB_RUN_NUMBER"])
+          version = f"1.{run // 100}.{run % 100}"
+          with open("tools/plugin-api/versions.json", encoding="utf-8") as f:
+              versions = json.load(f)
+          versions["hostVersion"] = version
+          for group in ("plugins", "extensions"):
+              for info in versions.get(group, {}).values():
+                  for abi in info.get("versions", {}):
+                      info["versions"][abi] = version
+          os.makedirs("build", exist_ok=True)
+          with open("build/fork-versions.json", "w", encoding="utf-8") as f:
+              json.dump(versions, f, indent=2)
+          print("component version", version)
+          PY
+      - name: Build arm64 seed APK
+        run: |
+          chmod +x gradlew
+          ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --stacktrace --max-workers=2 \
+            "-PmobileReleaseVersionFile=$GITHUB_WORKSPACE/build/fork-versions.json" \
+            "-PpythonExe=$(command -v python3)" \
+            "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" \
+            -PkoreplayArm64Only=1 \
+            -PkoreplayApplicationId=com.hjdhnx.whalefall \
+            -PkoreplayDeepLinkScheme=koreplay \
+            "-PkoreplaySeedPlugins=$SEED_PLUGINS"
+      - name: Collect and verify artifacts
+        run: |
+          mkdir -p dist-fork
+          apk="$(find app-mobile/build/outputs/apk -name '*.apk' | head -n 1)"
+          test -n "$apk"
+          # 产物命名照 DsPlayer: JLPlay-<ver>-b<build>-arm64.apk, 标签 v<ver>-b<build>
+          ver="$(grep -oP "versionName '\K[0-9.]+(?=')" app-mobile/build.gradle | head -n 1)"
+          test -n "$ver"
+          echo "JLPLAY_VER=$ver" >> "$GITHUB_ENV"
+          cp "$apk" "dist-fork/JLPlay-$ver-b$GITHUB_RUN_NUMBER-arm64.apk"
+          find app-mobile/build/outputs/mobile-plugins -path '*/arm64-v8a/*.koreplugin' \
+            -exec cp {} dist-fork/ \;
+          python3 - <<'PY'
+          import glob, os, zipfile
+          apk = glob.glob("dist-fork/JLPlay-*.apk")[0]
+          names = zipfile.ZipFile(apk).namelist()
+          libs = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.count("/") >= 2})
+          seeds = sorted(n for n in names if n.startswith("assets/koreplay/seed/"))
+          print("native ABIs in APK:", libs)
+          print("seed packages:", seeds)
+          assert libs == ["arm64-v8a"], f"expected arm64 only, got {libs}"
+          expected = {f"assets/koreplay/seed/{p}-arm64-v8a.koreplugin"
+                      for p in os.environ["SEED_PLUGINS"].split(",")}
+          assert set(seeds) == expected, f"seed mismatch: {seeds} vs {sorted(expected)}"
+          PY
+          (cd dist-fork && sha256sum JLPlay-*.apk *.koreplugin > SHA256SUMS.txt)
+          {
+            echo "### Fork arm64 seed build"
+            echo ""
+            echo "Signing: ${{ steps.signing.outputs.mode }}"
+            echo ""
+            echo "| File | Size (MiB) |"
+            echo "| --- | ---: |"
+            for f in dist-fork/*; do
+              size="$(python3 -c "import os,sys; print(f'{os.path.getsize(sys.argv[1])/1048576:.2f}')" "$f")"
+              echo "| $(basename "$f") | $size |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -la dist-fork
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: JLPlay-${{ env.JLPLAY_VER }}-b${{ github.run_number }}-arm64
+          path: dist-fork/
+          if-no-files-found: error
+      - name: Publish prerelease
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$JLPLAY_VER-b$GITHUB_RUN_NUMBER"
+          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.hjdhnx.whalefall. 鲸落影视 is a modified version of Koreplay under AGPL-3.0, not an official release. Source: https://github.com/hjdhnx/Koreplay/tree/main Signing: ${{ steps.signing.outputs.mode }}."
+          if [ "${{ steps.signing.outputs.mode }}" = "ephemeral" ]; then
+            notes="$notes WARNING: ephemeral signing key, test build only; it cannot upgrade builds signed with another key, and its plugins only work with this APK."
+          fi
+          gh release create "$tag" dist-fork/* --prerelease \
+            --title "鲸落影视 JLPlay v$JLPLAY_VER-b$GITHUB_RUN_NUMBER" --notes "$notes"
+      - name: Remove signing material
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/fork-ephemeral.jks" "$RUNNER_TEMP/koreplay-release.jks"
