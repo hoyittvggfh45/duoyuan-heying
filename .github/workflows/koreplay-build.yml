@@ -35,13 +35,13 @@ jobs:
             chmod +x "$ANDROID_HOME/build-tools/37.0.0/"* || true
           fi
           ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake"
-      - name: Fetch libnode arm64 from pinned upstream commit
+      - name: Fetch missing large files from pinned upstream commit
         run: |
-          BASE=upstream/koreplay/app-mobile
-          mkdir -p "$BASE/src/main/jniLibs/arm64-v8a" "$BASE/prebuilt/libnode/arm64-v8a"
-          curl -sSL -o "$BASE/src/main/jniLibs/arm64-v8a/libnode.so" "https://raw.githubusercontent.com/hjdhnx/Koreplay/114c94bda089fabe6232a54dc6e971602768e54a/app-mobile/src/main/jniLibs/arm64-v8a/libnode.so"
-          cp "$BASE/src/main/jniLibs/arm64-v8a/libnode.so" "$BASE/prebuilt/libnode/arm64-v8a/libnode.so"
-          echo "821406f3a709f18e631604ca99a2d0cc2fd7b8e208d179b0e201f03b2037d867  $BASE/src/main/jniLibs/arm64-v8a/libnode.so" | sha256sum -c -
+          curl -sSL -o /tmp/upstream.tar.gz "https://codeload.github.com/hjdhnx/Koreplay/tar.gz/114c94bda089fabe6232a54dc6e971602768e54a"
+          mkdir -p /tmp/upstream && tar xzf /tmp/upstream.tar.gz -C /tmp/upstream --strip-components=1
+          rsync -a --ignore-existing /tmp/upstream/ upstream/koreplay/
+          echo "821406f3a709f18e631604ca99a2d0cc2fd7b8e208d179b0e201f03b2037d867  upstream/koreplay/app-mobile/src/main/jniLibs/arm64-v8a/libnode.so" | sha256sum -c -
+          ls upstream/koreplay/third_party/media3/libraries/decoder_ffmpeg/src/main/jniLibs/armeabi-v7a/
       - name: Build debug APK arm64 only
         working-directory: upstream/koreplay
         run: |
