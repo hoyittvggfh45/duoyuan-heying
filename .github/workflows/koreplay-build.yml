@@ -1,6 +1,9 @@
 name: koreplay-build
 on:
   workflow_dispatch:
+  push:
+    branches: [koreplay-ext-grid-pyimport-20261231]
+    paths: ['.github/workflows/koreplay-build.yml']
 jobs:
   build:
     runs-on: ubuntu-latest
