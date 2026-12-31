@@ -1,0 +1,39 @@
+name: koreplay-build
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;28.2.13676358"
+      - name: Fetch libnode arm64 from pinned upstream commit
+        run: |
+          BASE=upstream/koreplay/app-mobile
+          mkdir -p "$BASE/src/main/jniLibs/arm64-v8a" "$BASE/prebuilt/libnode/arm64-v8a"
+          curl -sSL -o "$BASE/src/main/jniLibs/arm64-v8a/libnode.so" "https://raw.githubusercontent.com/hjdhnx/Koreplay/114c94bda089fabe6232a54dc6e971602768e54a/app-mobile/src/main/jniLibs/arm64-v8a/libnode.so"
+          cp "$BASE/src/main/jniLibs/arm64-v8a/libnode.so" "$BASE/prebuilt/libnode/arm64-v8a/libnode.so"
+          echo "821406f3a709f18e631604ca99a2d0cc2fd7b8e208d179b0e201f03b2037d867  $BASE/src/main/jniLibs/arm64-v8a/libnode.so" | sha256sum -c -
+      - name: Build debug APK arm64 only
+        working-directory: upstream/koreplay
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app-mobile:assembleUniversalDebug -PkoreplayArm64Only=1 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
+      - name: Show outputs
+        run: find upstream/koreplay/app-mobile/build/outputs -name '*.apk' -exec ls -lh {} \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koreplay-arm64-debug
+          path: upstream/koreplay/app-mobile/build/outputs/apk/**/*.apk
+          if-no-files-found: error
