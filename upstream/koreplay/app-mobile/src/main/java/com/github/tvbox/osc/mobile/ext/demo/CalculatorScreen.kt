@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -81,6 +82,9 @@ internal fun CalculatorScreen(bottomPadding: Dp) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // 扩展 tab 容器只让左右/底部，顶部状态栏靠页面自己吃
+                // （与设置/短剧/网页 tab 同口径），否则页签行顶进状态栏
+                .statusBarsPadding()
                 .padding(horizontal = 12.dp)
                 .padding(top = 12.dp, bottom = bottomPadding + 12.dp),
         ) {

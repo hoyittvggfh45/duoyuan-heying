@@ -633,6 +633,17 @@ internal class VpmNavigationHost(private val moduleId: String) : NavigationHost 
 /**
  * 内嵌模块页容器：attach/detach 驱动 onVisible/onHidden，
  * 模块停用/卸载或 Activity 销毁时 destroy 并撤下视图。
+ *
+ * 顶部安全区归容器管（与独立页 VpmPageActivity 同口径）：非沉浸
+ * （edgeToEdge=false）页面默认宿主已让开状态栏，safeInsets() 恒
+ * 为空、页面自己不垫。独立页靠 Activity 根视图 setPadding 让位，
+ * 内嵌页此前只把 inset 转发给 host、从不落 padding，底栏页签
+ * （bottomTab 演员库）与皮肤首页的标题/按钮直接顶进状态栏
+ * （2026-12-31 真机实报）。全高内嵌（底栏页签/皮肤首页）在此按
+ * 系统实际 statusBars/displayCutout top inset 自适应下移，不写死
+ * 高度；沉浸页仍全屏铺满、自己吃 safeInsets()；详情插槽内嵌在
+ * 已让位的宿主页里，不再垫免双份。左右/底部由 tab 壳
+ * （tabContentPadding/底栏留白）负责，此处只管顶部。
  */
 internal class VpmEmbeddedPageView(
     private val activity: Activity,
@@ -642,6 +653,10 @@ internal class VpmEmbeddedPageView(
     content: View,
     fillHeight: Boolean,
 ) : FrameLayout(activity) {
+
+    /** 全高非沉浸内嵌页：容器吃状态栏高度，页面整行下移避开信号/电量区。 */
+    private val applyTopInset =
+        fillHeight && !host.isInlineSlot() && !host.edgeToEdgeEnabled
 
     private var shown = false
     private var destroyed = false
@@ -675,7 +690,16 @@ internal class VpmEmbeddedPageView(
         listenerRegistration = VpmRuntime.addModuleListener(moduleListener)
         application?.registerActivityLifecycleCallbacks(activityCallbacks)
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) = setShown(true)
+            override fun onViewAttachedToWindow(view: View) {
+                setShown(true)
+                // Compose 祖先可能已消费 inset、派发不到 AndroidView 子树
+                // （卓易通容器下更不能假设）：attach 时直接读 decor 的
+                // rootWindowInsets 兜底，与 Compose statusBarsPadding 同源。
+                applyTopInsetFromWindow()
+                post { applyTopInsetFromWindow() }
+                androidx.core.view.ViewCompat.requestApplyInsets(this@VpmEmbeddedPageView)
+            }
+
             override fun onViewDetachedFromWindow(view: View) = setShown(false)
         })
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
@@ -685,8 +709,28 @@ internal class VpmEmbeddedPageView(
                     androidx.core.view.WindowInsetsCompat.Type.ime()
             )
             host.updateInsets(Rect(safe.left, safe.top, safe.right, safe.bottom))
+            if (applyTopInset) {
+                val top = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                ).top
+                if (paddingTop != top) setPadding(0, top, 0, 0)
+            }
             insets
         }
+    }
+
+    /** 从 Activity 窗口根 inset 读状态栏/挖孔顶部高度并落 padding（幂等）。 */
+    private fun applyTopInsetFromWindow() {
+        if (!applyTopInset || destroyed) return
+        val decor = activity.window?.decorView ?: return
+        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+            ?: return
+        val top = insets.getInsets(
+            androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+        ).top
+        if (paddingTop != top) setPadding(0, top, 0, 0)
     }
 
     private fun setShown(value: Boolean) {
