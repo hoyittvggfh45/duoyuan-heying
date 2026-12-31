@@ -57,7 +57,7 @@ jobs:
           ls -lh build/pywheels
           curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.6.0-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalRelease -PkoreplayArm64Only=1 -PkoreplayApplicationId=com.koreplay.mobile.debug -PkoreplayDeepLinkScheme=koreplay-debug -PkoreplayVersionName=2026.12.31 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
+          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalRelease -PkoreplayArm64Only=1 -PkoreplayApplicationId=com.koreplay.mobile.debug -PkoreplayDeepLinkScheme=koreplay-debug -PkoreplayVersionName=2026.12.31 -PkoreplaySeedPlugins=ui,media3,python,java,quickjs,node,ijk -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
           rm -f keystore.properties koreplay-release.jks
       - name: Show outputs
         run: |
@@ -78,6 +78,7 @@ jobs:
 
           - 版本 2026.12.31，arm64-v8a 单架构，release 签名（持久钥匙，后续同钥覆盖升级）
           - 包名 com.koreplay.mobile.debug，与手机已装鲸落正式版共存，不覆盖它
+          - 运行时插件（ui/media3/python/java/quickjs/node/ijk）已种子预装进包，首启自动装，不依赖官方市场插件包
           - 扩展插件三排显示，扩展页首格「导入 py 源」
           - 切站界面磨砂透视站点
           - 演员库插件：市场第二源 fanren 目录，装 🔞演员库 v1.1.0 后底栏最后出页签，卸载摘页签保留数据
