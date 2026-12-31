@@ -51,6 +51,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,11 +63,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import com.github.tvbox.osc.mobile.data.LocalScriptSourceStore
 import com.github.tvbox.osc.mobile.data.SiteFilter
@@ -111,9 +114,30 @@ fun SitePickerDialog(
     BaseThemeOverlay {
         val scheme = MaterialTheme.colorScheme
         Dialog(onDismissRequest = onDismiss) {
+            // 透视站点：弹窗半透明磨砂，透出背后首页；API 31+ 用窗口
+            // blur-behind 真模糊背后内容，不支持的设备（卓易通等）退化为
+            // 半透明 + 描边，不假装有模糊。
+            val dialogView = LocalView.current
+            SideEffect {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window
+                if (window != null && android.os.Build.VERSION.SDK_INT >= 31) {
+                    runCatching {
+                        val attrs = window.attributes
+                        attrs.flags = attrs.flags or
+                            android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        attrs.blurBehindRadius = 64
+                        attrs.dimAmount = 0.22f
+                        window.attributes = attrs
+                    }
+                }
+            }
             Surface(
-                color = scheme.surface,
+                color = scheme.surface.copy(alpha = 0.72f),
                 shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Color.White.copy(alpha = 0.45f),
+                ),
                 // 横屏：高度按屏高收（手机横放 500dp 放不下），宽度放到 560dp 排三列
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
@@ -140,8 +164,8 @@ fun SitePickerDialog(
                             },
                             shape = RoundedCornerShape(12.dp),
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = scheme.surfaceVariant,
-                                unfocusedContainerColor = scheme.surfaceVariant,
+                                focusedContainerColor = scheme.surfaceVariant.copy(alpha = 0.5f),
+                                unfocusedContainerColor = scheme.surfaceVariant.copy(alpha = 0.42f),
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent,
                                 cursorColor = scheme.primary,
@@ -157,7 +181,7 @@ fun SitePickerDialog(
                                     Hawk.put(KEY_GRID_MODE, gridMode)
                                 },
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = scheme.surfaceVariant,
+                                    containerColor = scheme.surfaceVariant.copy(alpha = 0.45f),
                                     contentColor = scheme.primary,
                                 ),
                             ) {
@@ -199,7 +223,7 @@ fun SitePickerDialog(
                                 IconButton(
                                     onClick = { manageMode = true },
                                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = scheme.surfaceVariant,
+                                        containerColor = scheme.surfaceVariant.copy(alpha = 0.45f),
                                         contentColor = scheme.primary,
                                     ),
                                 ) {
@@ -249,7 +273,7 @@ fun SitePickerDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(scheme.surfaceVariant.copy(alpha = 0.55f))
+                                .background(scheme.surfaceVariant.copy(alpha = 0.4f))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -332,7 +356,7 @@ fun SitePickerDialog(
             val isFirst = site.key == firstSiteKey
             AlertDialog(
                 onDismissRequest = { actionSite = null },
-                containerColor = scheme.surface,
+                containerColor = scheme.surface.copy(alpha = 0.88f),
                 title = {
                     Text(
                         text = site.name,
@@ -403,7 +427,7 @@ fun SitePickerDialog(
             }
             AlertDialog(
                 onDismissRequest = { deletingSite = null },
-                containerColor = scheme.surface,
+                containerColor = scheme.surface.copy(alpha = 0.88f),
                 title = { Text("删除自定义站源", color = scheme.onSurface) },
                 text = { Text(detail, color = scheme.onSurfaceVariant, fontSize = 13.5.sp) },
                 confirmButton = {
@@ -469,7 +493,7 @@ private fun SiteList(
                     .fillMaxWidth()
                     .height(60.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) scheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                    .background(if (selected) scheme.primaryContainer.copy(alpha = 0.5f) else scheme.surfaceVariant.copy(alpha = 0.22f))
                     .combinedClickable(
                         onClick = { onPick(site.key) },
                         onLongClick = if (canManage) {
@@ -558,10 +582,10 @@ private fun SiteGrid(
                     .fillMaxWidth()
                     .height(60.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) scheme.primaryContainer.copy(alpha = 0.7f) else scheme.surfaceVariant.copy(alpha = 0.3f))
+                    .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceVariant.copy(alpha = 0.3f))
                     .border(
                         width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.1f),
+                        color = if (selected) scheme.primary else Color.White.copy(alpha = 0.4f),
                         shape = RoundedCornerShape(12.dp),
                     )
                     .combinedClickable(
@@ -656,9 +680,9 @@ private fun ManageableSiteList(
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         when {
-                            dragging -> scheme.surfaceContainerHighest
-                            selected -> scheme.primaryContainer.copy(alpha = 0.55f)
-                            else -> scheme.surfaceVariant.copy(alpha = 0.35f)
+                            dragging -> scheme.surfaceContainerHighest.copy(alpha = 0.85f)
+                            selected -> scheme.primaryContainer.copy(alpha = 0.5f)
+                            else -> scheme.surfaceVariant.copy(alpha = 0.3f)
                         },
                     )
                     .then(
@@ -764,9 +788,13 @@ private fun TagChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) scheme.primaryContainer else scheme.surfaceVariant.copy(alpha = 0.5f))
+            .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceVariant.copy(alpha = 0.35f))
             .then(
-                if (selected) Modifier.border(1.5.dp, scheme.primary, RoundedCornerShape(16.dp)) else Modifier,
+                if (selected) {
+                    Modifier.border(1.5.dp, scheme.primary, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier.border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                },
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
