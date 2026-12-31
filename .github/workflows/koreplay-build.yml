@@ -4,6 +4,8 @@ on:
   push:
     branches: [koreplay-ext-grid-pyimport-20261231]
     paths: ['.github/workflows/koreplay-build.yml']
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -56,8 +58,10 @@ jobs:
           /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalDebug -PkoreplayArm64Only=1 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
       - name: Show outputs
         run: find upstream/koreplay/app-mobile/build/outputs -name '*.apk' -exec ls -lh {} \;
-      - uses: actions/upload-artifact@v4
-        with:
-          name: koreplay-arm64-debug
-          path: upstream/koreplay/app-mobile/build/outputs/apk/**/*.apk
-          if-no-files-found: error
+      - name: Upload APK to private repo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find upstream/koreplay/app-mobile/build/outputs -name '*.apk' | head -1)
+          ls -lh "$APK"; sha256sum "$APK"
+          gh release create koreplay-debug-20261231 "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Koreplay debug arm64 20261231" --notes "debug signed, arm64-v8a only" || gh release upload koreplay-debug-20261231 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
