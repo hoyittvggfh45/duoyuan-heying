@@ -1,9 +1,6 @@
 name: koreplay-build
 on:
   workflow_dispatch:
-  push:
-    branches: [koreplay-ext-grid-pyimport-20261231]
-    paths: ['.github/workflows/koreplay-build.yml']
 permissions:
   contents: write
 jobs:
@@ -44,24 +41,47 @@ jobs:
           rsync -a --ignore-existing /tmp/upstream/ upstream/koreplay/
           echo "821406f3a709f18e631604ca99a2d0cc2fd7b8e208d179b0e201f03b2037d867  upstream/koreplay/app-mobile/src/main/jniLibs/arm64-v8a/libnode.so" | sha256sum -c -
           ls upstream/koreplay/third_party/media3/libraries/decoder_ffmpeg/src/main/jniLibs/armeabi-v7a/
-      - name: Build debug APK arm64 only
+      - name: Build release APK arm64 only
         working-directory: upstream/koreplay
+        env:
+          KS_B64: ${{ secrets.KOREPLAY_RELEASE_KEYSTORE_B64 }}
+          KS_STORE_PW: ${{ secrets.KOREPLAY_RELEASE_STORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KOREPLAY_RELEASE_KEY_ALIAS }}
+          KS_KEY_PW: ${{ secrets.KOREPLAY_RELEASE_KEY_PASSWORD }}
         run: |
-          PW=$(openssl rand -hex 16)
-          keytool -genkeypair -keystore koreplay.jks -alias koreplay -storepass "$PW" -keypass "$PW" -dname "CN=Koreplay Fork Debug" -validity 3650 -keyalg RSA -keysize 4096
-          printf 'storeFile=koreplay.jks\nstorePassword=%s\nkeyAlias=koreplay\nkeyPassword=%s\n' "$PW" "$PW" > keystore.properties
+          umask 077
+          printf '%s' "$KS_B64" | base64 -d > koreplay-release.jks
+          printf 'storeFile=koreplay-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KS_STORE_PW" "$KS_ALIAS" "$KS_KEY_PW" > keystore.properties
           mkdir -p build/pywheels
           python3 -m pip wheel --no-deps -w build/pywheels "jsonpath==0.82.2"
           ls -lh build/pywheels
           curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.6.0-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalDebug -PkoreplayArm64Only=1 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
+          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalRelease -PkoreplayArm64Only=1 -PkoreplayApplicationId=com.koreplay.mobile.debug -PkoreplayDeepLinkScheme=koreplay-debug -PkoreplayVersionName=2026.12.31 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
+          rm -f keystore.properties koreplay-release.jks
       - name: Show outputs
-        run: find upstream/koreplay/app-mobile/build/outputs -name '*.apk' -exec ls -lh {} \;
+        run: |
+          find upstream/koreplay/app-mobile/build/outputs -name '*.apk' -exec ls -lh {} \;
+          APK=$(find upstream/koreplay/app-mobile/build/outputs -name '*.apk' | head -1)
+          sha256sum "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" || true
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | head -5 || true
       - name: Upload APK to private repo release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK=$(find upstream/koreplay/app-mobile/build/outputs -name '*.apk' | head -1)
-          ls -lh "$APK"; sha256sum "$APK"
-          gh release create koreplay-debug-20261231 "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Koreplay debug arm64 20261231" --notes "debug signed, arm64-v8a only" || gh release upload koreplay-debug-20261231 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          cp "$APK" Koreplay-release-arm64-20261231.apk
+          sha256sum Koreplay-release-arm64-20261231.apk > Koreplay-release-arm64-20261231.apk.sha256
+          cat > /tmp/notes.md <<'EOF'
+          Koreplay 新源码正式发布（私有仓，仅仓成员可见）
+
+          - 版本 2026.12.31，arm64-v8a 单架构，release 签名（持久钥匙，后续同钥覆盖升级）
+          - 包名 com.koreplay.mobile.debug，与手机已装鲸落正式版共存，不覆盖它
+          - 扩展插件三排显示，扩展页首格「导入 py 源」
+          - 切站界面磨砂透视站点
+          - 演员库插件：市场第二源 fanren 目录，装 🔞演员库 v1.1.0 后底栏最后出页签，卸载摘页签保留数据
+          - 上一 debug 包为 CI 一次性钥匙签名，与本包不同钥：装本包前须先卸载上一 debug 包
+          - 真机未验：安装启动、扩展三排、py 导入真播、切站透视、市场装演员库后底栏页签、卸载摘页签保留数据
+          EOF
+          gh release create koreplay-20261231 Koreplay-release-arm64-20261231.apk Koreplay-release-arm64-20261231.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Koreplay 2026.12.31 arm64" --notes-file /tmp/notes.md || gh release upload koreplay-20261231 Koreplay-release-arm64-20261231.apk Koreplay-release-arm64-20261231.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
