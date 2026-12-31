@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -128,6 +129,80 @@ final class Ui {
         b.setLayoutParams(p);
         if (action != null) b.setOnClickListener(v -> action.run());
         return b;
+    }
+
+    /**
+     * 海报墙主播放键：海报中央大圆键（半透明深底+粉圈+白三角），
+     * 整张海报可点。cover 为空也出占位海报，保证主入口常驻。
+     */
+    static View posterPlay(Context c, String cover,
+            PageHost host, int heightDp, Runnable action) {
+        FrameLayout frame = new FrameLayout(c);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(c, heightDp)));
+        frame.setBackground(round(SURFACE2, 0, c));
+        if (cover != null && !cover.isEmpty()) {
+            ImageView image = new ImageView(c);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            host.image(cover, image);
+            frame.addView(image);
+        }
+        TextView play = text(c, "▶", 34, Color.WHITE, true);
+        play.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(0xB3141118);
+        circle.setStroke(dp(c, 3), ACCENT);
+        play.setBackground(circle);
+        int size = dp(c, 76);
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(size, size);
+        pp.gravity = Gravity.CENTER;
+        play.setLayoutParams(pp);
+        play.setContentDescription("播放");
+        frame.addView(play);
+        if (action != null) {
+            frame.setOnClickListener(v -> action.run());
+            play.setOnClickListener(v -> action.run());
+        }
+        return frame;
+    }
+
+    /** 头像右下播放徽标（女优详情点播其作品）。 */
+    static View avatarPlay(Context c, String avatar, PageHost host,
+            int sizeDp, Runnable action) {
+        FrameLayout frame = new FrameLayout(c);
+        int size = dp(c, sizeDp);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        ImageView image = new ImageView(c);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackground(round(SURFACE2, 36, c));
+        image.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        if (avatar != null && !avatar.isEmpty()) {
+            host.image(avatar, image);
+        }
+        frame.addView(image);
+        TextView badge = text(c, "▶", 13, Color.WHITE, true);
+        badge.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(ACCENT);
+        badge.setBackground(circle);
+        int badgeSize = dp(c, 26);
+        FrameLayout.LayoutParams bp =
+                new FrameLayout.LayoutParams(badgeSize, badgeSize);
+        bp.gravity = Gravity.BOTTOM | Gravity.END;
+        badge.setLayoutParams(bp);
+        badge.setContentDescription("播放其作品");
+        frame.addView(badge);
+        if (action != null) {
+            frame.setOnClickListener(v -> action.run());
+        }
+        return frame;
     }
 
     /** 横滑页签条：titles/current/onSelect，选中粉底。 */

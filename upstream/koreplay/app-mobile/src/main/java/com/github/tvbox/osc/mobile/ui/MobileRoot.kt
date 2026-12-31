@@ -752,7 +752,7 @@ fun MobileRoot() {
         )
     }
 
-    val openVodDetail: (VodItem) -> Unit = { item ->
+    fun openVodDetail(item: VodItem, autoplay: Boolean = false) {
         // 进详情先让搜索让路，详情才有车道
         searchVm.pauseSearch()
         // 秒进：立刻进详情页（页面自身显示加载态），数据到了再填
@@ -763,6 +763,8 @@ fun MobileRoot() {
             detailVm.sourceNameOf(item.sourceKey),
             onReady = {},
             onError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+            // 插件 openMedia 播放语义强制起播，不看自动播放偏好
+            requestedAutoplay = if (autoplay) true else null,
         )
     }
 
@@ -1250,7 +1252,10 @@ fun MobileRoot() {
         page = target
     }
     val vpmHostImpl = object : VpmUiBridge.Host {
-        override fun openDetail(sourceKey: String, id: String, title: String, poster: String) {
+        override fun openDetail(
+            sourceKey: String, id: String, title: String, poster: String,
+            autoplay: Boolean,
+        ) {
             if (id.isBlank()) {
                 openSearch(title)
                 return
@@ -1268,6 +1273,7 @@ fun MobileRoot() {
                     sourceKey = sourceKey.ifEmpty { homeState.sourceKey },
                     tag = "",
                 ),
+                autoplay = autoplay,
             )
         }
 
@@ -1441,8 +1447,10 @@ fun MobileRoot() {
     val latestVpmHost by rememberUpdatedState(vpmHostImpl)
     DisposableEffect(Unit) {
         val host = object : VpmUiBridge.Host {
-            override fun openDetail(sourceKey: String, id: String, title: String, poster: String) =
-                latestVpmHost.openDetail(sourceKey, id, title, poster)
+            override fun openDetail(
+                sourceKey: String, id: String, title: String, poster: String,
+                autoplay: Boolean,
+            ) = latestVpmHost.openDetail(sourceKey, id, title, poster, autoplay)
             override fun playUrl(url: String, title: String) =
                 latestVpmHost.playUrl(url, title)
             override fun openEntry(id: String): Boolean = latestVpmHost.openEntry(id)

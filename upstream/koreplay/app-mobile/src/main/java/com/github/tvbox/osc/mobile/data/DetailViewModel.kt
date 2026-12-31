@@ -85,8 +85,12 @@ class DetailViewModel : ViewModel() {
 
     private fun recover(current: DetailUiState, positionMs: Long): Boolean {
         val info = current.info ?: return false
-        if (!PlaybackPrefs.autoFallback || info.article != null || info.sourceKey == "push_fallback" || info.name.isBlank() ||
-            ApiConfig.get().getSource(info.sourceKey)?.isChangeable != true) return false
+        // 插件 openMedia 合成源（演员库多线路）：一线一集同为一部作品，
+        // 播放按钮承诺失败自动换线，不受自动换源偏好与 changeable=0 拦截。
+        val moduleMedia = info.sourceKey.startsWith("vpm_media_")
+        if (info.article != null || info.sourceKey == "push_fallback" || info.name.isBlank()) return false
+        if (!moduleMedia && (!PlaybackPrefs.autoFallback ||
+                ApiConfig.get().getSource(info.sourceKey)?.isChangeable != true)) return false
         if (fallbackJob?.isActive == true) return true
         val line = current.currentSource ?: return false
         val episode = line.episodes.getOrNull(current.episodeIndex) ?: return false
@@ -95,11 +99,22 @@ class DetailViewModel : ViewModel() {
         if (fallbackQuality == null) fallbackQuality = current.currentQuality?.name
         for ((index, other) in current.sources.withIndex()) {
             if ((info.sourceKey to index) in failedLines) continue
-            val match = target.find(other.episodes.map { it.name }) ?: continue
+            // 模块媒体每线只有一集且集名是来源名（MissAV/whos.tv），
+            // 按集名匹配永远对不上；单集线之间直接对应同一部作品。
+            val match = if (moduleMedia && line.episodes.size == 1 &&
+                other.episodes.size == 1
+            ) 0 else (target.find(other.episodes.map { it.name }) ?: continue)
             switchLine(index)
             _state.update { it.copy(message = "播放失败，切换线路 ${other.flag}") }
             resumeFallback(match, positionMs)
             return true
+        }
+        if (moduleMedia) {
+            // 模块媒体线路已全部试完：不跨站搜索乱跳，明示回插件补链。
+            _state.update {
+                it.copy(message = "全部线路播放失败，请手动换线或回演员库补链")
+            }
+            return false
         }
         failedSources.add(info.sourceKey)
         _state.update { it.copy(searchingFallback = true) }
@@ -588,7 +603,14 @@ class DetailViewModel : ViewModel() {
                     }
                 } else null
                 if (requestId != detailRequestId) return@launch
-                val resumeSource = replacement?.line ?: target?.first ?: readingResume?.first ?: fallback.coerceAtLeast(0)
+                // openMedia 已把用户选的 start 线路排到首位且强制起播，
+                // 历史线路不能盖掉本次明确选择（进度仍跨线续）。
+                val moduleAutoplay = requestedAutoplay == true &&
+                    resolvedSourceKey.startsWith("vpm_media_")
+                val resumeSource = replacement?.line
+                    ?: if (moduleAutoplay) 0
+                    else (target?.first ?: readingResume?.first
+                        ?: fallback.coerceAtLeast(0))
                 val episodes = playSources.getOrNull(resumeSource)?.episodes.orEmpty()
                 var startEpisode = replacement?.episode ?: target?.second ?: readingResume?.second
                     ?: resumeIndex.takeIf { record == null && fallback >= 0 && it in episodes.indices }

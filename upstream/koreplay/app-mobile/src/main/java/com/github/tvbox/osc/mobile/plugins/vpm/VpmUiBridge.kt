@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 object VpmUiBridge {
 
     interface Host {
-        fun openDetail(sourceKey: String, id: String, title: String, poster: String)
+        /** autoplay=true 时详情就绪强制起播首集（openMedia 播放语义），不看自动播放偏好。 */
+        fun openDetail(sourceKey: String, id: String, title: String, poster: String, autoplay: Boolean)
         fun playUrl(url: String, title: String)
         /** host.* 与 module:<id>:<tabId> 入口；不支持返回 false。 */
         fun openEntry(id: String): Boolean
@@ -129,8 +130,11 @@ object VpmUiBridge {
         _miniLayout.value = layout
     }
 
-    fun requestOpenDetail(sourceKey: String, id: String, title: String, poster: String) {
-        dispatch { it.openDetail(sourceKey, id, title, poster) }
+    fun requestOpenDetail(
+        sourceKey: String, id: String, title: String, poster: String,
+        autoplay: Boolean = false,
+    ) {
+        dispatch { it.openDetail(sourceKey, id, title, poster, autoplay) }
     }
 
     fun requestPlayUrl(url: String, title: String) {

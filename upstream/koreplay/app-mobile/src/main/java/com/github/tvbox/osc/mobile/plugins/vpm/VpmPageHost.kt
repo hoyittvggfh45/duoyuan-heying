@@ -192,6 +192,16 @@ internal class VpmPageHost(
 
     override fun openDetail(sourceKey: String, mediaId: String, title: String, poster: String) {
         VpmUiBridge.requestOpenDetail(sourceKey, mediaId, title, poster)
+        revealHost()
+    }
+
+    /**
+     * 宿主详情/播放器开在 MainActivity 上；当前页是模块独立页时
+     * 必须关掉全部模块页露出宿主，否则播放被压在插件页下无反应。
+     * 内嵌页（底栏页签等，activity 即 MainActivity）不关。
+     */
+    private fun revealHost() {
+        if (activity is VpmPageActivity) VpmPageActivity.finishAllPages()
     }
 
     override fun openContent(item: JSONObject) {
@@ -200,10 +210,16 @@ internal class VpmPageHost(
             item.optString("site"), item.optString("id"),
             item.optString("title"), item.optString("poster"),
         )
+        revealHost()
     }
 
     override fun play(url: String, title: String) {
+        if (url.isBlank()) {
+            message("播放失败：地址为空")
+            return
+        }
         VpmUiBridge.requestPlayUrl(url, title)
+        revealHost()
     }
 
     override fun playTrailer(url: String, title: String): Boolean {
@@ -220,9 +236,10 @@ internal class VpmPageHost(
 
     override fun openMedia(media: ModuleMedia) {
         runCatching { VpmMedia.open(moduleId, moduleName, media, activity) }
+            .onSuccess { revealHost() }
             .onFailure { error ->
                 VpmRuntime.log(moduleId, "openMedia 失败：${error.javaClass.simpleName}")
-                message(error.message ?: "媒体推送失败")
+                message("播放失败：" + (error.message ?: "媒体推送失败"))
             }
     }
 

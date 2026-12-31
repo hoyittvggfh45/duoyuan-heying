@@ -69,7 +69,9 @@ internal object VpmMedia {
         require(chars <= MAX_ITEM_CHARS) { "推送影片文本超过 4M 字符限制" }
         cacheMedia(moduleId, media, chars)
         registerSource(moduleId, moduleName)
-        VpmUiBridge.requestOpenDetail(sourceKey(moduleId), media.id, media.title, media.poster)
+        // openMedia 是播放语义：详情就绪强制起播 start 线路首集，
+        // 不能只开详情等用户再点（演员库播放按钮无反应定根之一）。
+        VpmUiBridge.requestOpenDetail(sourceKey(moduleId), media.id, media.title, media.poster, autoplay = true)
     }
 
     private fun cacheMedia(moduleId: String, media: ModuleMedia, chars: Int) {
