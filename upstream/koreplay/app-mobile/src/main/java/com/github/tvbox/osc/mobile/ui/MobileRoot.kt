@@ -1964,7 +1964,7 @@ fun MobileRoot() {
                             }
                             // bottomTab 模块 tab（演员库）：内嵌模块页，
                             // 卸载/停用后底栏项消失并回首页（availableTabs 守卫）。
-                            else if (current.vpmModuleId.isNotEmpty()) {
+                            else -> if (current.vpmModuleId.isNotEmpty()) {
                                 val moduleId = current.vpmModuleId
                                 Box(
                                     Modifier.fillMaxSize().tabContentPadding()
@@ -1988,7 +1988,7 @@ fun MobileRoot() {
                                 }
                             }
                             // 扩展插件登记的 tab
-                            else -> {
+                            else {
                                 // 追更扩展原生适配壁纸；外部 SDK 扩展（如网页 tab、计算器）无权访问宿主 BaseThemeOverlay，
                                 // 由宿主恢复实底主题与匹配的系统栏图标色，避免在壁纸模式下整页/菜单/弹窗变透明看不清。
                                 val extId = current.extension?.id.orEmpty()
