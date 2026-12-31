@@ -45,6 +45,9 @@ jobs:
       - name: Build debug APK arm64 only
         working-directory: upstream/koreplay
         run: |
+          mkdir -p build/pywheels
+          python3 -m pip wheel --no-deps -w build/pywheels "jsonpath==0.82.2"
+          ls -lh build/pywheels
           curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.6.0-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
           /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalDebug -PkoreplayArm64Only=1 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
