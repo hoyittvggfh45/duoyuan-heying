@@ -26,8 +26,8 @@ ANDROID_JAR = os.path.expanduser(
     "~/workspace/tools/android-sdk/platforms/android-35/android.jar")
 D8 = os.path.expanduser(
     "~/workspace/tools/android-sdk/build-tools/37.0.0/d8")
-VERSION = "1.1.1"
-VERSION_CODE = 3
+VERSION = "1.1.2"
+VERSION_CODE = 4
 KEY_PATH = os.environ.get(
     "ACTRESS_VPM_SIGNING_KEY",
     os.path.expanduser(

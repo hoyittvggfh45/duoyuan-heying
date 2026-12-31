@@ -223,7 +223,7 @@ final class WorkDetailPage extends Pages.BasePage {
                 col.addView(Ui.listRow(ctx,
                         (index + 1) + ". " + line.label
                                 + (dead ? "（上次播放失败）" : ""),
-                        shortUrl(line.url),
+                        "点按播放",
                         () -> play(index, actresses)));
             }
         }
@@ -240,11 +240,11 @@ final class WorkDetailPage extends Pages.BasePage {
                     "磁力（" + magnets.size() + " 条）"));
             for (Db.Line magnet : magnets) {
                 col.addView(Ui.listRow(ctx, magnet.label,
-                        shortUrl(magnet.url),
+                        "点按复制",
                         () -> playMagnet(magnet, actresses)));
             }
             col.addView(Ui.caption(ctx,
-                    "Koreplay 暂无磁力边下边播引擎，磁力保留原文可复制。"));
+                    "Koreplay 暂无磁力边下边播引擎，点磁力条目复制原文。"));
         }
         // 剧照（本片真实剧照，拿不到整区隐藏）
         List<String> stills = work.stills();
@@ -315,10 +315,6 @@ final class WorkDetailPage extends Pages.BasePage {
         return meta.optString("actresses", "");
     }
 
-    private String shortUrl(String url) {
-        if (url == null) return "";
-        return url.length() > 72 ? url.substring(0, 72) + "…" : url;
-    }
 
     /** Koreplay 多线路播放：openMedia 一线一集，失败回落单线。 */
     private void play(int startIndex, List<Db.Actress> actresses) {
