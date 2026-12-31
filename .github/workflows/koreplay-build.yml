@@ -57,7 +57,7 @@ jobs:
           ls -lh build/pywheels
           curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.6.0-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalRelease -PkoreplayArm64Only=1 -PkoreplayApplicationId=com.koreplay.mobile.debug -PkoreplayDeepLinkScheme=koreplay-debug -PkoreplayVersionName=2026.12.31 -PkoreplaySeedPlugins=ui,media3,python,java,quickjs,node,ijk -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
+          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalRelease -PkoreplayArm64Only=1 -PkoreplayApplicationId=com.koreplay.mobile.debug -PkoreplayDeepLinkScheme=koreplay-debug -PkoreplayVersionName=2026.12.32 -PkoreplaySeedPlugins=ui,media3,python,java,quickjs,node,ijk -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
           rm -f keystore.properties koreplay-release.jks
       - name: Show outputs
         run: |
@@ -66,23 +66,57 @@ jobs:
           sha256sum "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" || true
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | head -5 || true
+      - name: Collect self-built market plugins
+        run: |
+          mkdir -p market-plugins
+          for id in ijk node zhuiju nodeprojects ssh webpages novel comic audio demo; do
+            f=$(find upstream/koreplay/app-mobile/build/outputs/mobile-plugins -path "*/$id/arm64-v8a/$id-arm64-v8a.koreplugin" | head -1)
+            test -n "$f" || { echo "missing plugin $id"; find upstream/koreplay/app-mobile/build/outputs/mobile-plugins -name '*.koreplugin' | head -30; exit 1; }
+            cp "$f" "market-plugins/$id-arm64-v8a.koreplugin"
+          done
+          python3 - <<'PYEOF'
+          import hashlib, json, os, zipfile
+          names = {"ijk": ("IJK 播放器", "IJK 播放引擎，同源自建包，与本本体同签名。"),
+                   "node": ("Node.js 运行时", "Node.js 接口与项目运行支持，同源自建包，与本本体同签名。")}
+          entries = []
+          for fn in sorted(os.listdir("market-plugins")):
+              path = os.path.join("market-plugins", fn)
+              data = open(path, "rb").read()
+              manifest = json.loads(zipfile.ZipFile(path).read("plugin.json"))
+              pid = manifest["pluginId"]
+              name, desc = names.get(pid, (manifest.get("title") or pid, manifest.get("description") or ""))
+              entries.append({
+                  "id": pid, "name": name, "kind": "plugin",
+                  "description": desc + "（同源自建 v" + manifest["pluginVersion"] + "，官方包与本本体不配套勿装）",
+                  "versions": [{
+                      "version": manifest["pluginVersion"], "abi": "arm64-v8a",
+                      "url": "packages/" + fn, "size": len(data),
+                      "sha256": hashlib.sha256(data).hexdigest(),
+                      "minSdk": 26, "minHostApi": 1, "maxHostApi": 1,
+                      "publishedAt": "2026-12-31",
+                      "notes": "与 Koreplay 2026.12.32 同批自建、同签名；官方同名包只能装官方本体。",
+                  }],
+              })
+              print(pid, manifest["pluginVersion"], manifest["applicationId"], len(data))
+          json.dump({"entries": entries}, open("market-plugins.json", "w"), ensure_ascii=False, indent=2)
+          PYEOF
+          ls -lh market-plugins/ market-plugins.json
       - name: Upload APK to private repo release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK=$(find upstream/koreplay/app-mobile/build/outputs -name '*.apk' | head -1)
-          cp "$APK" Koreplay-release-arm64-20261231.apk
-          sha256sum Koreplay-release-arm64-20261231.apk > Koreplay-release-arm64-20261231.apk.sha256
+          cp "$APK" Koreplay-release-arm64-20261231-2.apk
+          sha256sum Koreplay-release-arm64-20261231-2.apk > Koreplay-release-arm64-20261231-2.apk.sha256
           cat > /tmp/notes.md <<'EOF'
-          Koreplay 新源码正式发布（私有仓，仅仓成员可见）
+          Koreplay 新源码正式发布（私有仓，仅仓成员可见）同日第二版
 
-          - 版本 2026.12.31，arm64-v8a 单架构，release 签名（持久钥匙，后续同钥覆盖升级）
+          - 版本 2026.12.32（同日第二版 +1），arm64-v8a 单架构，release 同钥签名，可覆盖上一版
           - 包名 com.koreplay.mobile.debug，与手机已装鲸落正式版共存，不覆盖它
-          - 运行时插件（ui/media3/python/java/quickjs/node/ijk）已种子预装进包，首启自动装，不依赖官方市场插件包
-          - 扩展插件三排显示，扩展页首格「导入 py 源」
-          - 切站界面磨砂透视站点
-          - 演员库插件：市场第二源 fanren 目录，装 🔞演员库 v1.1.0 后底栏最后出页签，卸载摘页签保留数据
-          - 上一 debug 包为 CI 一次性钥匙签名，与本包不同钥：装本包前须先卸载上一 debug 包
-          - 真机未验：安装启动、扩展三排、py 导入真播、切站透视、市场装演员库后底栏页签、卸载摘页签保留数据
+          - 修市场插件装不了：官方 koreplugin 是官方签名+官方密钥封印，本本体装不了也解不开；改为同源自建插件包（IJK/Node/追剧/Node项目/SSH/网页/小说/漫画/听书/Demo，v1.0.45）上第二市场源并置顶替换官方条目，官方 VPM 模块照常可装
+          - 运行时插件种子升 v1.0.45，覆盖升级首启自动替换旧种子，不再假报官方 v1.0.43 更新
+          - 演员库插件置顶显示，第二源拉取失败界面明示原因不再静默消失；装 🔞演员库 v1.1.0 后底栏最后出页签
+          - 扩展插件三排显示，扩展页首格「导入 py 源」；切站界面磨砂透视站点
+          - 真机未验：覆盖升级、市场逐个插件安装、演员库安装后底栏页签、py 导入真播、切站透视
           EOF
-          gh release create koreplay-20261231 Koreplay-release-arm64-20261231.apk Koreplay-release-arm64-20261231.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Koreplay 2026.12.31 arm64" --notes-file /tmp/notes.md || gh release upload koreplay-20261231 Koreplay-release-arm64-20261231.apk Koreplay-release-arm64-20261231.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          gh release create koreplay-20261231-2 Koreplay-release-arm64-20261231-2.apk Koreplay-release-arm64-20261231-2.apk.sha256 market-plugins/*.koreplugin market-plugins.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Koreplay 2026.12.32 arm64" --notes-file /tmp/notes.md || gh release upload koreplay-20261231-2 Koreplay-release-arm64-20261231-2.apk Koreplay-release-arm64-20261231-2.apk.sha256 market-plugins/*.koreplugin market-plugins.json --repo "$GITHUB_REPOSITORY" --clobber

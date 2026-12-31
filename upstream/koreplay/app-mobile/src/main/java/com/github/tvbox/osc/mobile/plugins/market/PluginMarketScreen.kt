@@ -159,6 +159,16 @@ internal fun PluginMarketScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = if (landscape) 4.dp else 6.dp),
                 )
 
+                state.catalog?.notice?.takeIf { it.isNotBlank() }?.let { notice ->
+                    PluginBanner(
+                        message = notice,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        tone = PluginTone.Warning,
+                        icon = Icons.Rounded.Info,
+                        actionText = "刷新",
+                        onAction = onRefresh,
+                    )
+                }
                 if (state.busy && !detailHandlesProgress) MarketTransfer(state, onCancel)
                 state.message?.let { message ->
                     MarketNotice(message, state.error, onDismissMessage, state.restartRequired, onClose)

@@ -7,6 +7,8 @@ internal data class MarketCatalog(
     val updatedAt: String = "",
     val mirrors: List<MarketMirror> = emptyList(),
     val entries: List<MarketEntry> = emptyList(),
+    /** 非空时界面明示（如第二市场源拉取失败），不静默吞掉。 */
+    val notice: String = "",
 )
 
 internal data class MarketMirror(val name: String, val prefix: String)

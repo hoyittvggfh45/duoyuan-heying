@@ -159,7 +159,9 @@ object PluginPackageInstaller {
             require(manifestBytes.size <= MAX_MANIFEST_SIZE) { "插件清单过大" }
             val manifest = JSONObject(String(manifestBytes, Charsets.UTF_8))
             require(manifest.getInt("schema") in 1..2) { "不支持的插件格式" }
-            require(manifest.getString("applicationId") == BuildConfig.APPLICATION_ID) { "插件不适用于此软件" }
+            require(manifest.getString("applicationId") == BuildConfig.APPLICATION_ID) {
+                "插件与本本体不配套：官方插件只能装官方本体，本本体请装市场里同源自建版本"
+            }
             require(manifest.getString("variant") == BuildConfig.FLAVOR) { "插件与本体版本不匹配" }
             val id = manifest.getString("pluginId")
             require(id.matches(Regex("[a-z][a-z0-9-]{0,39}"))) { "插件编号无效" }
@@ -169,7 +171,9 @@ object PluginPackageInstaller {
 
             val encodedCertificate = Base64.decode(manifest.getString("signingCertificate"), Base64.DEFAULT)
             val certificateHash = hex(sha(encodedCertificate))
-            require(certificateHash == BuildConfig.RELEASE_CERTIFICATE_SHA256) { "插件不是官方发行版本" }
+            require(certificateHash == BuildConfig.RELEASE_CERTIFICATE_SHA256) {
+                "插件签名与本本体不一致：官方插件只能装官方本体，本本体请装市场里同源自建版本"
+            }
             require(manifest.getString("signerSha256") == certificateHash) { "插件签发者信息无效" }
             val certificate = CertificateFactory.getInstance("X.509")
                 .generateCertificate(encodedCertificate.inputStream()) as X509Certificate
@@ -201,7 +205,7 @@ object PluginPackageInstaller {
                 context, id, sealedAbi, manifest.getJSONObject("payload").getString("plainSha256"),
                 manifestBytes, signature,
             )
-            require(payloadKey != null) { "插件不是官方发行版本" }
+            require(payloadKey != null) { "插件封印与本本体不配套，请装市场里同源自建版本" }
 
             val payloadInfo = manifest.getJSONObject("payload")
             require(payloadInfo.getString("path") == "payload.kpg") { "插件载荷路径无效" }
