@@ -141,11 +141,13 @@ def simulate_host():
     checks = {
         "settingsOrder100": 'Tab("settings", "设置"' in root_src
         and ", 100)" in root_src,
-        "actressOrder110Last": "110 + index" in root_src
-        and orders["actress"] > max(
-            v for k, v in orders.items() if k != "actress"),
-        "bottomAfterLibraryOptional":
-            "items.filter { it.key in bottomKeys }" in root_src,
+        "actressOrder110AfterSettings": "110 + index" in root_src
+        and orders["actress"] > orders["settings"],
+        "bottomBeforeLibraryOptional":
+            "items.filter { it.key in bottomKeys } +\n"
+            "            com.github.tvbox.osc.mobile.ui.navigation"
+            ".libraryNavigationItems()" in root_src
+        and 'sortedBy { it.id == "com.fanren.actress" }' in root_src,
         "tabOnlyWhenEnabledBottomTab":
             "it.enabled && it.hasEntry && it.bottomTab" in root_src,
         "uninstallKeepsData":

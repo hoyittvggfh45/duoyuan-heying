@@ -42,6 +42,47 @@ class NavigationPlanTest {
         assertEquals(listOf("shortdrama", "ext:calc", "settings"), tight.overflow)
     }
 
+    @Test fun bottomTabAnchorsAfterSettingsBeforeOptionalLibrary() {
+        // 底栏无「我的」项：演员库紧跟设置之后、历史/收藏可选区之前
+        val keys = listOf(
+            "home", "channel", "shortDrama", "ext:novel.main", "vpmExtensions",
+            "ext:webpages.tab", "settings", "history", "favorites",
+            "vpmBottom:com.fanren.actress",
+        )
+        assertEquals(
+            listOf(
+                "home", "channel", "shortDrama", "ext:novel.main", "vpmExtensions",
+                "ext:webpages.tab", "settings", "vpmBottom:com.fanren.actress",
+                "history", "favorites",
+            ),
+            anchorBottomTabKeys(keys),
+        )
+        // 可选区未启用时演员库在设置之后、末尾
+        assertEquals(
+            listOf("home", "settings", "vpmBottom:com.fanren.actress"),
+            anchorBottomTabKeys(listOf("home", "vpmBottom:com.fanren.actress", "settings")),
+        )
+        // 多个 bottomTab 保持组内顺序（演员库组内最后由 MobileRoot 排序）
+        assertEquals(
+            listOf(
+                "home", "settings", "vpmBottom:other", "vpmBottom:com.fanren.actress",
+                "history",
+            ),
+            anchorBottomTabKeys(
+                listOf(
+                    "home", "settings", "history",
+                    "vpmBottom:other", "vpmBottom:com.fanren.actress",
+                )
+            ),
+        )
+        // 无 bottomTab / 无设置时不乱序
+        assertEquals(six, anchorBottomTabKeys(six))
+        assertEquals(
+            listOf("home", "vpmBottom:com.fanren.actress", "history"),
+            anchorBottomTabKeys(listOf("home", "history", "vpmBottom:com.fanren.actress")),
+        )
+    }
+
     @Test fun tinyBarsStillKeepOneDirectEntry() {
         val plan = planNavigation(six, emptySet(), slots = 1)
         assertEquals(listOf("home"), plan.direct)

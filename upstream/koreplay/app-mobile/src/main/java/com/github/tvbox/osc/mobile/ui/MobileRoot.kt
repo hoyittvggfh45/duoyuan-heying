@@ -258,8 +258,10 @@ private class Tab private constructor(
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
 
         /**
-         * bottomTab 模块底栏项：order 110 起排在设置（100）之后，
-         * 恒为底栏最后一个位置；设置保留倒数第二，不删除。
+         * bottomTab 模块底栏项：order 110 起排在设置（100）之后、
+         * 末位可选区（历史/收藏）之前。底栏没有「我的」项，设置是
+         * 最后一个固定项；多个 bottomTab 时演员库排组内最后，
+         * 紧贴可选区（见 vpmBottomTabs 的排序）。
          */
         fun vpmBottom(moduleId: String, label: String, index: Int) = Tab(
             "vpmBottom:" + moduleId, label,
@@ -363,8 +365,10 @@ fun MobileRoot() {
         else emptyList()
     }
     // bottomTab 模块（演员库）底栏页签：装上出现、卸载/停用即消失。
+    // 多个 bottomTab 时演员库恒排组内最后（紧贴末位可选区），其余保持原序。
     val vpmBottomTabs = remember(vpmModules, vpmModuleTabs) {
         vpmModules.filter { it.enabled && it.hasEntry && it.bottomTab }
+            .sortedBy { it.id == "com.fanren.actress" }
             .mapIndexed { index, module ->
                 val declared = vpmModuleTabs
                     .firstOrNull { it.first == module.id }?.second?.title
@@ -620,7 +624,8 @@ fun MobileRoot() {
     val browseState by browseVm.state.collectAsStateWithLifecycle()
 
     // VPM 固定「扩展」tab 并入统一导航表（有可用模块时才出现），按 order 排在设置之前。
-    // bottomTab 模块（演员库）拼在可选历史/收藏之后，恒为底栏最后一项。
+    // bottomTab 模块（演员库）拼在设置之后、可选历史/收藏之前；底栏无「我的」项，
+    // 设置是最后一个固定项。自定义导航排序下由 SharedNavigationBar 锚定同一位置。
     val navigationItems = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).map { entry ->
         val missing = !SpecialSources.hasSource(entry.key, specialCatalog)
         val available = !missing && runCatching { entry.extension?.visible() ?: true }.getOrDefault(false)
@@ -633,8 +638,8 @@ fun MobileRoot() {
     }.let { items ->
         val bottomKeys = vpmBottomTabs.map { it.key }.toSet()
         items.filter { it.key !in bottomKeys } +
-            com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems() +
-            items.filter { it.key in bottomKeys }
+            items.filter { it.key in bottomKeys } +
+            com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems()
     }
     val availableTabs = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).filter { tabEntry ->
         navigationItems.any { it.key == tabEntry.key && it.available } &&

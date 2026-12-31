@@ -1,8 +1,10 @@
 # 🔞演员库 Koreplay VPM 插件
 
 目标宿主是 Koreplay（鲸落新源码），不是鸿蒙视界。清单
-`bottomTab=true`：安装后底栏最后一个位置出演员库页签
-（设置保留倒数第二），卸载连页签一起没、数据保留；
+`bottomTab=true`：安装后底栏设置之后、末位可选区
+（历史/收藏）之前出演员库页签（底栏没有「我的」项，
+设置是最后一个固定项；多个 bottomTab 时演员库排组内
+最后），卸载连页签一起没、数据保留；
 扩展页三列网格里也可打开。
 
 - 入口 `com.fanren.actress.ActressModule`，sdk 12，abi any，
