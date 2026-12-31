@@ -45,6 +45,9 @@ jobs:
       - name: Build debug APK arm64 only
         working-directory: upstream/koreplay
         run: |
+          PW=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore koreplay.jks -alias koreplay -storepass "$PW" -keypass "$PW" -dname "CN=Koreplay Fork Debug" -validity 3650 -keyalg RSA -keysize 4096
+          printf 'storeFile=koreplay.jks\nstorePassword=%s\nkeyAlias=koreplay\nkeyPassword=%s\n' "$PW" "$PW" > keystore.properties
           mkdir -p build/pywheels
           python3 -m pip wheel --no-deps -w build/pywheels "jsonpath==0.82.2"
           ls -lh build/pywheels
