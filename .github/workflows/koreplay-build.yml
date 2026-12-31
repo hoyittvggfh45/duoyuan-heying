@@ -45,8 +45,9 @@ jobs:
       - name: Build debug APK arm64 only
         working-directory: upstream/koreplay
         run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon :app-mobile:assembleUniversalDebug -PkoreplayArm64Only=1 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
+          curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.6.0-bin.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-9.6.0/bin/gradle --no-daemon :app-mobile:assembleUniversalDebug -PkoreplayArm64Only=1 -PpythonExe="$(which python3.10 || which python3)" -Pkotlin.compiler.execution.strategy=in-process --max-workers=2
       - name: Show outputs
         run: find upstream/koreplay/app-mobile/build/outputs -name '*.apk' -exec ls -lh {} \;
       - uses: actions/upload-artifact@v4
