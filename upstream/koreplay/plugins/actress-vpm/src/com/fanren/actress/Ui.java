@@ -1,0 +1,505 @@
+package com.fanren.actress;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.GridView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.fongmi.vodplus.module.PageHost;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * 代码建 View 的版式基础件（无资源文件）：深色底、粉色
+ * 强调（逼近现行 Dart 版演员库），网格封面卡/女优卡/
+ * 行列表/页签条/搜索框。封面异步加载走 PageHost.image
+ * （宿主防串图），插件不自带图片管线。
+ */
+final class Ui {
+
+    private Ui() {
+    }
+
+    static final int BG = 0xFF141118;
+    static final int SURFACE = 0xFF211C28;
+    static final int SURFACE2 = 0xFF2B2436;
+    static final int TEXT = 0xFFF2EDF5;
+    static final int MUTED = 0xFFA79FB3;
+    static final int ACCENT = 0xFFE75480;
+    static final int ACCENT2 = 0xFF8E6CC8;
+    static final int LINE = 0xFF352D42;
+
+    static int dp(Context c, int v) {
+        return Math.round(v * c.getResources()
+                .getDisplayMetrics().density);
+    }
+
+    static GradientDrawable round(int color, float radiusDp,
+            Context c) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(c, Math.round(radiusDp)));
+        return d;
+    }
+
+    static TextView text(Context c, String s, float sizeSp,
+            int color, boolean bold) {
+        TextView t = new TextView(c);
+        t.setText(s == null ? "" : s);
+        t.setTextSize(sizeSp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    static TextView title(Context c, String s) {
+        TextView t = text(c, s, 20, TEXT, true);
+        t.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 4));
+        return t;
+    }
+
+    static TextView section(Context c, String s) {
+        TextView t = text(c, s, 16, TEXT, true);
+        t.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 8));
+        return t;
+    }
+
+    static TextView caption(Context c, String s) {
+        TextView t = text(c, s, 12, MUTED, false);
+        t.setPadding(dp(c, 16), dp(c, 2), dp(c, 16), dp(c, 8));
+        return t;
+    }
+
+    static LinearLayout column(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackgroundColor(BG);
+        l.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return l;
+    }
+
+    static LinearLayout row(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    static ScrollView scroll(Context c, View child) {
+        ScrollView s = new ScrollView(c);
+        s.setBackgroundColor(BG);
+        s.setFillViewport(true);
+        s.addView(child, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return s;
+    }
+
+    static Button button(Context c, String label, boolean primary,
+            Runnable action) {
+        Button b = new Button(c);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(primary ? Color.WHITE : TEXT);
+        b.setBackground(round(primary ? ACCENT : SURFACE2, 10, c));
+        b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
+        b.setLayoutParams(p);
+        if (action != null) b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    /** 横滑页签条：titles/current/onSelect，选中粉底。 */
+    static View tabs(Context c, List<String> titles, int current,
+            Consumer<Integer> onSelect) {
+        LinearLayout row = row(c);
+        row.setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 6));
+        for (int i = 0; i < titles.size(); i++) {
+            final int index = i;
+            TextView chip = text(c, titles.get(i), 14,
+                    i == current ? Color.WHITE : MUTED, i == current);
+            chip.setBackground(round(
+                    i == current ? ACCENT : SURFACE, 16, c));
+            chip.setPadding(dp(c, 14), dp(c, 7), dp(c, 14), dp(c, 7));
+            LinearLayout.LayoutParams p =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.setMargins(dp(c, 4), 0, dp(c, 4), 0);
+            chip.setLayoutParams(p);
+            chip.setOnClickListener(v -> onSelect.accept(index));
+            row.addView(chip);
+        }
+        android.widget.HorizontalScrollView scroll =
+                new android.widget.HorizontalScrollView(c);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(row);
+        return scroll;
+    }
+
+    static EditText searchBox(Context c, String hint) {
+        EditText e = new EditText(c);
+        e.setHint(hint);
+        e.setHintTextColor(MUTED);
+        e.setTextColor(TEXT);
+        e.setTextSize(15);
+        e.setSingleLine(true);
+        e.setBackground(round(SURFACE, 12, c));
+        e.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
+        e.setLayoutParams(p);
+        return e;
+    }
+
+    static View divider(Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        p.setMargins(dp(c, 16), dp(c, 6), dp(c, 16), dp(c, 6));
+        v.setLayoutParams(p);
+        return v;
+    }
+
+    /** 一行可点条目（左标题右副文）。 */
+    static View listRow(Context c, String title, String sub,
+            Runnable action) {
+        LinearLayout row = row(c);
+        row.setPadding(dp(c, 16), dp(c, 12), dp(c, 16), dp(c, 12));
+        row.setBackground(round(SURFACE, 10, c));
+        LinearLayout texts = new LinearLayout(c);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(c, title, 15, TEXT, false);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(t);
+        if (sub != null && !sub.isEmpty()) {
+            TextView s = text(c, sub, 12, MUTED, false);
+            s.setMaxLines(2);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(s);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView arrow = text(c, "›", 20, MUTED, false);
+        row.addView(arrow);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(dp(c, 12), dp(c, 4), dp(c, 12), dp(c, 4));
+        row.setLayoutParams(p);
+        if (action != null) row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    static View empty(Context c, String message, String buttonLabel,
+            Runnable action) {
+        LinearLayout col = column(c);
+        col.setGravity(Gravity.CENTER);
+        col.setPadding(dp(c, 24), dp(c, 24), dp(c, 24), dp(c, 24));
+        TextView t = text(c, message, 15, MUTED, false);
+        t.setGravity(Gravity.CENTER);
+        col.addView(t);
+        if (buttonLabel != null && action != null) {
+            col.addView(button(c, buttonLabel, true, action));
+        }
+        return col;
+    }
+
+    static View loading(Context c, String message) {
+        LinearLayout col = column(c);
+        col.setGravity(Gravity.CENTER);
+        android.widget.ProgressBar bar =
+                new android.widget.ProgressBar(c);
+        col.addView(bar);
+        TextView t = text(c, message, 14, MUTED, false);
+        t.setPadding(0, dp(c, 12), 0, 0);
+        col.addView(t);
+        return col;
+    }
+
+    // ---------- 作品网格 ----------
+
+    interface WorkClick {
+        void onWork(Db.Work work);
+    }
+
+    static final class WorkAdapter extends BaseAdapter {
+        final PageHost host;
+        final List<Db.Work> items = new ArrayList<>();
+        final WorkClick click;
+        boolean showActress = true;
+
+        WorkAdapter(PageHost host, WorkClick click) {
+            this.host = host;
+            this.click = click;
+        }
+
+        void setItems(List<Db.Work> works) {
+            items.clear();
+            items.addAll(works);
+            notifyDataSetChanged();
+        }
+
+        void addItems(List<Db.Work> works) {
+            items.addAll(works);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getCount() {
+            return items.size();
+        }
+
+        @Override
+        public Object getItem(int i) {
+            return items.get(i);
+        }
+
+        @Override
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override
+        public View getView(int i, View convert, ViewGroup parent) {
+            Context c = parent.getContext();
+            LinearLayout card;
+            ImageView cover;
+            TextView title;
+            TextView sub;
+            if (convert instanceof LinearLayout) {
+                card = (LinearLayout) convert;
+                cover = (ImageView) card.getChildAt(0);
+                title = (TextView) card.getChildAt(1);
+                sub = (TextView) card.getChildAt(2);
+            } else {
+                card = new LinearLayout(c);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 8));
+                cover = new ImageView(c);
+                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                cover.setBackground(round(SURFACE2, 8, c));
+                int width = parent.getWidth() > 0
+                        ? parent.getWidth() / 3 : dp(c, 120);
+                cover.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (int) (width * 0.72f)));
+                card.addView(cover);
+                title = text(c, "", 12, TEXT, false);
+                title.setMaxLines(2);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                title.setPadding(0, dp(c, 4), 0, 0);
+                card.addView(title);
+                sub = text(c, "", 11, ACCENT, false);
+                sub.setMaxLines(1);
+                sub.setEllipsize(TextUtils.TruncateAt.END);
+                card.addView(sub);
+            }
+            Db.Work w = items.get(i);
+            cover.setImageDrawable(null);
+            if (w.pic != null && !w.pic.isEmpty()) {
+                host.image(w.pic, cover);
+            }
+            title.setText(w.title);
+            StringBuilder sb = new StringBuilder(w.code());
+            if (showActress && !w.actress.isEmpty()) {
+                sb.append(" · ").append(w.actress);
+            }
+            if (!w.source.isEmpty()) {
+                sb.append(" · ").append(w.source);
+            }
+            sub.setText(sb.toString());
+            card.setOnClickListener(v -> {
+                if (click != null) click.onWork(w);
+            });
+            return card;
+        }
+    }
+
+    static GridView workGrid(Context c, WorkAdapter adapter) {
+        GridView grid = new GridView(c);
+        grid.setNumColumns(3);
+        grid.setHorizontalSpacing(dp(c, 4));
+        grid.setVerticalSpacing(dp(c, 4));
+        grid.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 16));
+        grid.setBackgroundColor(BG);
+        grid.setAdapter(adapter);
+        return grid;
+    }
+
+    // ---------- 女优网格 ----------
+
+    interface ActressClick {
+        void onActress(Db.Actress actress);
+    }
+
+    static final class ActressAdapter extends BaseAdapter {
+        final PageHost host;
+        final List<Db.Actress> items = new ArrayList<>();
+        final ActressClick click;
+
+        ActressAdapter(PageHost host, ActressClick click) {
+            this.host = host;
+            this.click = click;
+        }
+
+        void setItems(List<Db.Actress> list) {
+            items.clear();
+            items.addAll(list);
+            notifyDataSetChanged();
+        }
+
+        void addItems(List<Db.Actress> list) {
+            items.addAll(list);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getCount() {
+            return items.size();
+        }
+
+        @Override
+        public Object getItem(int i) {
+            return items.get(i);
+        }
+
+        @Override
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override
+        public View getView(int i, View convert, ViewGroup parent) {
+            Context c = parent.getContext();
+            LinearLayout card;
+            ImageView avatar;
+            TextView name;
+            TextView sub;
+            if (convert instanceof LinearLayout) {
+                card = (LinearLayout) convert;
+                avatar = (ImageView) card.getChildAt(0);
+                name = (TextView) card.getChildAt(1);
+                sub = (TextView) card.getChildAt(2);
+            } else {
+                card = new LinearLayout(c);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setGravity(Gravity.CENTER_HORIZONTAL);
+                card.setPadding(dp(c, 4), dp(c, 6), dp(c, 4), dp(c, 8));
+                avatar = new ImageView(c);
+                avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                avatar.setBackground(round(SURFACE2, 40, c));
+                int size = dp(c, 76);
+                avatar.setLayoutParams(
+                        new LinearLayout.LayoutParams(size, size));
+                card.addView(avatar);
+                name = text(c, "", 13, TEXT, true);
+                name.setMaxLines(1);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                name.setGravity(Gravity.CENTER);
+                name.setPadding(0, dp(c, 6), 0, 0);
+                card.addView(name);
+                sub = text(c, "", 11, MUTED, false);
+                sub.setMaxLines(1);
+                sub.setGravity(Gravity.CENTER);
+                card.addView(sub);
+            }
+            Db.Actress a = items.get(i);
+            avatar.setImageDrawable(null);
+            if (a.avatar != null && !a.avatar.isEmpty()) {
+                host.image(a.avatar, avatar);
+            }
+            name.setText(a.name);
+            sub.setText(a.worksCount + " 部");
+            card.setOnClickListener(v -> {
+                if (click != null) click.onActress(a);
+            });
+            return card;
+        }
+    }
+
+    static GridView actressGrid(Context c, ActressAdapter adapter) {
+        GridView grid = new GridView(c);
+        grid.setNumColumns(4);
+        grid.setHorizontalSpacing(dp(c, 4));
+        grid.setVerticalSpacing(dp(c, 4));
+        grid.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 16));
+        grid.setBackgroundColor(BG);
+        grid.setAdapter(adapter);
+        return grid;
+    }
+
+    /** 网格触底加载更多（防抖：同一页只触发一次由调用方管）。 */
+    static void onGridBottom(GridView grid, Runnable loadMore) {
+        grid.setOnScrollListener(
+                new android.widget.AbsListView.OnScrollListener() {
+                    @Override
+                    public void onScrollStateChanged(
+                            android.widget.AbsListView view, int state) {
+                    }
+
+                    @Override
+                    public void onScroll(
+                            android.widget.AbsListView view,
+                            int first, int visible, int total) {
+                        if (total > 0
+                                && first + visible >= total - 6) {
+                            loadMore.run();
+                        }
+                    }
+                });
+    }
+
+    static ListView list(Context c) {
+        ListView list = new ListView(c);
+        list.setBackgroundColor(BG);
+        list.setDivider(null);
+        list.setPadding(0, dp(c, 4), 0, dp(c, 16));
+        return list;
+    }
+
+    static String fmtCount(long n) {
+        if (n >= 10000) {
+            return String.format("%.1f万", n / 10000.0);
+        }
+        return String.valueOf(n);
+    }
+
+    static String fmtBytes(long bytes) {
+        if (bytes >= 1024L * 1024 * 1024) {
+            return String.format("%.2f GB", bytes / 1073741824.0);
+        }
+        if (bytes >= 1024L * 1024) {
+            return String.format("%.1f MB", bytes / 1048576.0);
+        }
+        if (bytes >= 1024) {
+            return String.format("%.1f KB", bytes / 1024.0);
+        }
+        return bytes + " B";
+    }
+}

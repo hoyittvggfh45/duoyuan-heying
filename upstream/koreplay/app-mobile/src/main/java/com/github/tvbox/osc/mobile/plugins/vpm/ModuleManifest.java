@@ -18,6 +18,8 @@ public final class ModuleManifest {
     public final JSONObject json;
     final java.util.List<ContentRule> handlers;
     final boolean lifecycle, inheritHostTheme;
+    /** 清单 bottomTab=true：宿主底栏最后一个位置挂该模块页签（演员库）。 */
+    public final boolean bottomTab;
     final ModuleSkin skin;
 
     public ModuleManifest(String content) throws Exception {
@@ -67,6 +69,7 @@ public final class ModuleManifest {
         if (sdk >= 10) validateFonts();
         handlers = ModuleHandlers.parse(this);
         lifecycle = sdk >= 11 && !entry.isEmpty() && json.optBoolean("lifecycle", false);
+        bottomTab = !entry.isEmpty() && json.optBoolean("bottomTab", false);
         JSONObject spec = json.optJSONObject("skin");
         String runtime = json.optString("runtime", "shared");
         skin = ModuleSkin.resolve(sdk, entry, text("homeRoute"), spec != null && spec.optBoolean("enabled", true),

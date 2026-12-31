@@ -211,6 +211,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.tvbox.osc.mobile.plugins.vpm.VpmEvents
 import com.github.tvbox.osc.mobile.plugins.vpm.VpmMenu
@@ -237,6 +239,8 @@ private class Tab private constructor(
     val activeIcon: ImageVector,
     val order: Int,
     val extension: com.github.tvbox.osc.mobile.extension.NavTab? = null,
+    /** bottomTab VPM 模块 id（演员库）：非空时内容为内嵌模块页。 */
+    val vpmModuleId: String = "",
 ) {
     override fun equals(other: Any?) = other is Tab && other.key == key
     override fun hashCode() = key.hashCode()
@@ -252,6 +256,16 @@ private class Tab private constructor(
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
+
+        /**
+         * bottomTab 模块底栏项：order 110 起排在设置（100）之后，
+         * 恒为底栏最后一个位置；设置保留倒数第二，不删除。
+         */
+        fun vpmBottom(moduleId: String, label: String, index: Int) = Tab(
+            "vpmBottom:" + moduleId, label,
+            Icons.Outlined.Person, Icons.Rounded.Person,
+            110 + index, null, moduleId,
+        )
 
         /** 本体自带 + 已装扩展的全部 tab，按 order 排 */
         val all: List<Tab> by lazy {
@@ -347,6 +361,23 @@ fun MobileRoot() {
     val vpmTabEntries = remember(vpmModules) {
         if (vpmModules.any { it.enabled && it.hasEntry }) listOf(Tab.Extensions)
         else emptyList()
+    }
+    // bottomTab 模块（演员库）底栏页签：装上出现、卸载/停用即消失。
+    val vpmBottomTabs = remember(vpmModules, vpmModuleTabs) {
+        vpmModules.filter { it.enabled && it.hasEntry && it.bottomTab }
+            .mapIndexed { index, module ->
+                val declared = vpmModuleTabs
+                    .firstOrNull { it.first == module.id }?.second?.title
+                    ?.removePrefix("🔞")?.trim().orEmpty()
+                Tab.vpmBottom(
+                    module.id,
+                    declared.ifBlank {
+                        module.name.removePrefix("🔞").trim()
+                            .ifBlank { "模块" }
+                    },
+                    index,
+                )
+            }
     }
     var showVpmEntries by remember { mutableStateOf(false) }
     var vpmLongPressTarget by remember {
@@ -589,7 +620,8 @@ fun MobileRoot() {
     val browseState by browseVm.state.collectAsStateWithLifecycle()
 
     // VPM 固定「扩展」tab 并入统一导航表（有可用模块时才出现），按 order 排在设置之前。
-    val navigationItems = (Tab.all + vpmTabEntries).sortedBy { it.order }.map { entry ->
+    // bottomTab 模块（演员库）拼在可选历史/收藏之后，恒为底栏最后一项。
+    val navigationItems = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).map { entry ->
         val missing = !SpecialSources.hasSource(entry.key, specialCatalog)
         val available = !missing && runCatching { entry.extension?.visible() ?: true }.getOrDefault(false)
         NavigationItem(entry.key, entry.label, entry.icon, entry.activeIcon, available, when {
@@ -598,8 +630,13 @@ fun MobileRoot() {
             missing -> "请在「特殊源归类」中添加${entry.label}源"
             else -> "请先启用对应插件功能"
         })
-    } + com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems()
-    val availableTabs = (Tab.all + vpmTabEntries).sortedBy { it.order }.filter { tabEntry ->
+    }.let { items ->
+        val bottomKeys = vpmBottomTabs.map { it.key }.toSet()
+        items.filter { it.key !in bottomKeys } +
+            com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems() +
+            items.filter { it.key in bottomKeys }
+    }
+    val availableTabs = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).filter { tabEntry ->
         navigationItems.any { it.key == tabEntry.key && it.available } &&
             (!navigationConfig.enabled || tabEntry.key !in navigationConfig.hidden)
     }
@@ -1923,6 +1960,31 @@ fun MobileRoot() {
                                     bottom = if (shellLandscape) 0.dp else bottomInset ?: 76.dp,
                                 )) {
                                     com.github.tvbox.osc.mobile.plugins.vpm.VpmExtensionsScreen()
+                                }
+                            }
+                            // bottomTab 模块 tab（演员库）：内嵌模块页，
+                            // 卸载/停用后底栏项消失并回首页（availableTabs 守卫）。
+                            else if (current.vpmModuleId.isNotEmpty()) {
+                                val moduleId = current.vpmModuleId
+                                Box(
+                                    Modifier.fillMaxSize().tabContentPadding()
+                                        .padding(
+                                            bottom = if (shellLandscape) 0.dp
+                                            else bottomInset ?: 76.dp,
+                                        ),
+                                ) {
+                                    val hostActivity = activity
+                                    if (hostActivity != null) {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                VpmRuntime.createBottomTabView(
+                                                    hostActivity, moduleId,
+                                                ) { tab = Tab.Home }
+                                                    ?: android.widget.FrameLayout(ctx)
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 }
                             }
                             // 扩展插件登记的 tab

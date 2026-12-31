@@ -74,6 +74,8 @@ data class VpmModuleInfo(
     val handlerTypes: Set<String> = emptySet(),
     val categories: List<String> = emptyList(),
     val navigationMode: String = "default",
+    /** 清单声明 bottomTab：底栏最后一个位置挂页签，卸载连页签一起没。 */
+    val bottomTab: Boolean = false,
     /** manifest icon 原值：模块内相对路径或 HTTP(S) 地址，空为未声明。 */
     val icon: String = "",
     /** 本地图标已落盘的绝对路径（模块目录内），无则为空。 */
@@ -456,6 +458,7 @@ object VpmRuntime {
             handlerTypes = manifest.handlers.flatMap { it.exclusive() }.toSortedSet(),
             categories = categoriesOf(manifest),
             navigationMode = navigationModeOf(manifest),
+            bottomTab = manifest.bottomTab,
             icon = manifest.icon,
             iconFile = localIconFile(record)?.absolutePath ?: "",
         )
@@ -611,6 +614,7 @@ object VpmRuntime {
                     handlerTypes = manifest.handlers.flatMap { it.exclusive() }.toSortedSet(),
                     categories = categoriesOf(manifest),
                     navigationMode = navigationModeOf(manifest),
+                    bottomTab = manifest.bottomTab,
                     icon = manifest.icon,
                 )
                 return VpmPendingInstall(
@@ -1501,6 +1505,34 @@ object VpmRuntime {
         override fun selectEpisode(line: Int, episode: Int) {}
         override fun control(action: String, value: Long) {}
         override fun slots(): SlotHost = VpmRuntime.slotSession(activity, snapshot, null, path)
+    }
+
+    /**
+     * 底栏页签内嵌模块页（bottomTab 模块）：路由取模块 tabs 首项，
+     * 无 tabs 回落 desktopRoute/homeRoute。模块停用/卸载时
+     * VpmEmbeddedPageView 自行撤下，底栏项由 MobileRoot 按
+     * modules 快照增删。
+     */
+    fun createBottomTabView(
+        activity: Activity,
+        moduleId: String,
+        backAction: () -> Unit,
+    ): View? {
+        val record = synchronized(lock) { records[moduleId] } ?: return null
+        if (!record.enabled || !record.manifest.bottomTab) return null
+        val route = moduleTabs().firstOrNull { it.first == moduleId }
+            ?.second?.route
+            ?.takeIf { it.isNotBlank() }
+            ?: record.manifest.desktopRoute.ifBlank {
+                record.manifest.json.optString("homeRoute").trim()
+            }
+        if (route.isBlank()) return null
+        return createEmbedded(
+            activity, moduleId, "bottomTab", JSONObject(), null, null,
+            emptySet(), inlineSlot = false, vodHome = false,
+            themeMode = VpmThemeMode.INHERIT_ONLY, systemBarsAllowed = false,
+            fillHeight = true, backAction = backAction,
+        ) { entry -> entry.pages()?.create(route, "bottomTab") }
     }
 
     internal fun createEmbedded(

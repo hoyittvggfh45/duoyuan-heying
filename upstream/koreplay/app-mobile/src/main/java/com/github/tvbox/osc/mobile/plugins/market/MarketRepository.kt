@@ -43,6 +43,15 @@ import org.json.JSONObject
 internal const val DEFAULT_SOURCE_URL =
     "https://raw.githubusercontent.com/hjdhnx/JLPlay-market/main/market/catalog.json"
 
+/**
+ * 内置第二市场源（fanren Koreplay 目录）：演员库 VPM 模块在此上架，
+ * 与 JLPlay 主源合并列出（主源同 id/moduleId 优先），不另开库包、
+ * 数据库条目仍走 fanren index.json 通用链。用户改了主源也照常合并，
+ * 主源拉不到时第二源条目仍可装。
+ */
+internal const val EXTRA_SOURCE_URL =
+    "https://raw.githubusercontent.com/hoyittvggfh45/fanren-apk-plugins/main/koreplay/catalog.json"
+
 internal class MarketRepository(private val context: Context) {
     private val preferences = context.getSharedPreferences("plugin-market", Context.MODE_PRIVATE)
     private val cache = File(context.noBackupFilesDir, "market/catalog.json")
@@ -77,13 +86,29 @@ internal class MarketRepository(private val context: Context) {
     }
 
     suspend fun loadCatalog(source: String, prefix: String): MarketCatalog {
-        val raw = network.text(marketDownloadAddress(source, prefix), MAX_CATALOG_BYTES)
-        val catalog = parseMarketCatalog(raw, source)
+        var primaryError: Exception? = null
+        val primary = try {
+            val raw = network.text(marketDownloadAddress(source, prefix), MAX_CATALOG_BYTES)
+            parseMarketCatalog(raw, source)
+        } catch (error: Exception) {
+            primaryError = error
+            null
+        }
+        val extra = if (source == EXTRA_SOURCE_URL) null else runCatching {
+            val raw = network.text(marketDownloadAddress(EXTRA_SOURCE_URL, prefix), MAX_CATALOG_BYTES)
+            parseMarketCatalog(raw, EXTRA_SOURCE_URL)
+        }.getOrNull()
+        val catalog = when {
+            primary != null && extra != null -> mergeMarketCatalogs(primary, extra)
+            primary != null -> primary
+            extra != null -> extra
+            else -> throw primaryError ?: IllegalStateException("市场目录拉不到")
+        }
         synchronized(cacheLock) { if (source == sourceUrl && prefix == proxyPrefix) {
             cache.parentFile?.mkdirs()
             val temporary = File(cache.parentFile, "catalog.json.tmp")
             try {
-                temporary.writeText(raw)
+                temporary.writeText(marketCatalogJson(catalog))
                 java.nio.file.Files.move(temporary.toPath(), cache.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             } finally { temporary.delete() }
             preferences.edit().putLong("checkedAt", System.currentTimeMillis()).apply()
@@ -361,6 +386,68 @@ internal fun marketDownloadAddress(address: String, prefix: String): String {
     val combined = if (head.contains("{url}")) head.replace("{url}", target)
         else (if (head.endsWith('/') || head.endsWith('=') || head.endsWith('?')) head else "$head/") + target
     return marketHttpUrl(combined).toString()
+}
+
+/** 主源优先合并第二源：同 id 或同 vpm moduleId 只留主源条目。 */
+internal fun mergeMarketCatalogs(primary: MarketCatalog, extra: MarketCatalog): MarketCatalog {
+    val ids = primary.entries.map { it.id }.toHashSet()
+    val moduleIds = primary.entries.map { it.moduleId }.filter { it.isNotBlank() }.toHashSet()
+    val added = extra.entries.filter {
+        it.id !in ids && (it.moduleId.isBlank() || it.moduleId !in moduleIds)
+    }
+    if (added.isEmpty()) return primary
+    return primary.copy(entries = primary.entries + added)
+}
+
+/** 合并目录序列化回 schemaVersion 1，供离线缓存回读。 */
+internal fun marketCatalogJson(catalog: MarketCatalog): String {
+    val root = JSONObject()
+    root.put("schemaVersion", 1)
+    root.put("name", catalog.name)
+    root.put("description", catalog.description)
+    root.put("updatedAt", catalog.updatedAt)
+    val mirrors = org.json.JSONArray()
+    for (mirror in catalog.mirrors) {
+        mirrors.put(JSONObject().put("name", mirror.name).put("prefix", mirror.prefix))
+    }
+    root.put("mirrors", mirrors)
+    val entries = org.json.JSONArray()
+    for (entry in catalog.entries) {
+        val item = JSONObject()
+        item.put("id", entry.id)
+        item.put("name", entry.name)
+        item.put("kind", entry.kind)
+        item.put("description", entry.description)
+        if (entry.icon.isNotBlank()) item.put("icon", entry.icon)
+        if (entry.kind == "vpm") item.put("moduleId", entry.moduleId)
+        val versions = org.json.JSONArray()
+        for (version in entry.versions) {
+            val value = JSONObject()
+            value.put("version", version.version)
+            value.put("abi", version.abi)
+            value.put("url", version.url)
+            value.put("size", version.size)
+            value.put("sha256", version.sha256)
+            value.put("notes", version.notes)
+            value.put("publishedAt", version.publishedAt)
+            version.versionCode?.let { value.put("versionCode", it) }
+            version.minHostVersion?.let { value.put("minHostVersion", it) }
+            version.maxHostVersion?.let { value.put("maxHostVersion", it) }
+            value.put("minSdk", version.minSdk)
+            version.minHostApi?.let { value.put("minHostApi", it) }
+            version.maxHostApi?.let { value.put("maxHostApi", it) }
+            version.guardSha256?.let { value.put("guardSha256", it) }
+            if (version.incompatibleHostVersions.isNotEmpty()) {
+                value.put("incompatibleHostVersions",
+                    org.json.JSONArray(version.incompatibleHostVersions))
+            }
+            versions.put(value)
+        }
+        item.put("versions", versions)
+        entries.put(item)
+    }
+    root.put("entries", entries)
+    return root.toString()
 }
 
 internal fun parseMarketCatalog(raw: String, source: String): MarketCatalog {
