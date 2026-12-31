@@ -102,15 +102,13 @@ jobs:
           json.dump({"entries": entries}, open("market-plugins.json", "w"), ensure_ascii=False, indent=2)
           PYEOF
           ls -lh market-plugins/ market-plugins.json
-      - name: Upload APK to private repo release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare APK artifact (no release publish)
         run: |
           APK=$(find upstream/koreplay/app-mobile/build/outputs -name '*.apk' | head -1)
           cp "$APK" Koreplay-release-arm64-20261231-3.apk
           sha256sum Koreplay-release-arm64-20261231-3.apk > Koreplay-release-arm64-20261231-3.apk.sha256
-          cat > /tmp/notes.md <<'EOF'
-          Koreplay 新源码正式发布（私有仓，仅仓成员可见）同日第三版
+          cat > release-notes-20261231-3.md <<'EOF'
+          Koreplay 新源码同日第三版（Release 发布待用户裁决，本批只出包验包）
 
           - 版本 2026.12.33（versionCode 2026012033），arm64-v8a 单架构，release 同钥签名，可覆盖上一版 2026.12.32
           - 包名 com.koreplay.mobile.debug，与手机已装鲸落正式版共存，不覆盖它
@@ -122,4 +120,15 @@ jobs:
           - AGPL-3.0 声明保留（LICENSE/DISCLAIMER 随仓）
           - 真机未验：覆盖升级、演员库页签在设置正前方、唱KTV 出声与原唱/伴奏切换、演员库标题/搜索/管理避开状态栏、市场逐个插件安装、py 导入真播
           EOF
-          gh release create koreplay-20261231-3 Koreplay-release-arm64-20261231-3.apk Koreplay-release-arm64-20261231-3.apk.sha256 market-plugins/*.koreplugin market-plugins.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Koreplay 2026.12.33 arm64" --notes-file /tmp/notes.md || gh release upload koreplay-20261231-3 Koreplay-release-arm64-20261231-3.apk Koreplay-release-arm64-20261231-3.apk.sha256 market-plugins/*.koreplugin market-plugins.json --repo "$GITHUB_REPOSITORY" --clobber
+          ls -lh Koreplay-release-arm64-20261231-3.apk Koreplay-release-arm64-20261231-3.apk.sha256 market-plugins.json
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: koreplay-20261231-3
+          path: |
+            Koreplay-release-arm64-20261231-3.apk
+            Koreplay-release-arm64-20261231-3.apk.sha256
+            market-plugins.json
+            release-notes-20261231-3.md
+            market-plugins/*.koreplugin
+          retention-days: 7
