@@ -258,15 +258,17 @@ private class Tab private constructor(
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
 
         /**
-         * bottomTab 模块底栏项：order 110 起排在设置（100）之后、
-         * 末位可选区（历史/收藏）之前。底栏没有「我的」项，设置是
-         * 最后一个固定项；多个 bottomTab 时演员库排组内最后，
-         * 紧贴可选区（见 vpmBottomTabs 的排序）。
+         * bottomTab 模块底栏项：order 90 起排在网页（65）与可选区
+         * （历史/收藏）之后、设置（100）正前方，设置保持最后。底栏
+         * 没有「我的」项，设置就是末位那个位置，演员库要在它前面；
+         * 多个 bottomTab 时演员库排组内最后、紧贴设置
+         * （见 vpmBottomTabs 的排序）。组位置由 navigationItems 拼接
+         * 与 SharedNavigationBar 锚定共同保证，不只靠 order 数值。
          */
         fun vpmBottom(moduleId: String, label: String, index: Int) = Tab(
             "vpmBottom:" + moduleId, label,
             Icons.Outlined.Person, Icons.Rounded.Person,
-            110 + index, null, moduleId,
+            90 + index, null, moduleId,
         )
 
         /** 本体自带 + 已装扩展的全部 tab，按 order 排 */
@@ -365,7 +367,7 @@ fun MobileRoot() {
         else emptyList()
     }
     // bottomTab 模块（演员库）底栏页签：装上出现、卸载/停用即消失。
-    // 多个 bottomTab 时演员库恒排组内最后（紧贴末位可选区），其余保持原序。
+    // 多个 bottomTab 时演员库恒排组内最后（紧贴设置），其余保持原序。
     val vpmBottomTabs = remember(vpmModules, vpmModuleTabs) {
         vpmModules.filter { it.enabled && it.hasEntry && it.bottomTab }
             .sortedBy { it.id == "com.fanren.actress" }
@@ -624,8 +626,10 @@ fun MobileRoot() {
     val browseState by browseVm.state.collectAsStateWithLifecycle()
 
     // VPM 固定「扩展」tab 并入统一导航表（有可用模块时才出现），按 order 排在设置之前。
-    // bottomTab 模块（演员库）拼在设置之后、可选历史/收藏之前；底栏无「我的」项，
-    // 设置是最后一个固定项。自定义导航排序下由 SharedNavigationBar 锚定同一位置。
+    // 尾部定序：…网页（65）→ 历史/收藏可选区（开了才显）→ bottomTab 组
+    // （演员库组内最后、紧贴设置）→ 设置（100）最后。底栏无「我的」项，
+    // 设置就是末位那个位置，演员库排它前面。自定义导航排序下由
+    // SharedNavigationBar 把 bottomTab 组锚定到设置正前方。
     val navigationItems = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).map { entry ->
         val missing = !SpecialSources.hasSource(entry.key, specialCatalog)
         val available = !missing && runCatching { entry.extension?.visible() ?: true }.getOrDefault(false)
@@ -637,11 +641,18 @@ fun MobileRoot() {
         })
     }.let { items ->
         val bottomKeys = vpmBottomTabs.map { it.key }.toSet()
-        items.filter { it.key !in bottomKeys } +
+        items.filter { it.key !in bottomKeys && it.key != Tab.Settings.key } +
+            com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems() +
             items.filter { it.key in bottomKeys } +
-            com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems()
+            items.filter { it.key == Tab.Settings.key }
     }
-    val availableTabs = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).filter { tabEntry ->
+    // 非自定义底栏/侧栏（BottomNavBar/SideNavRail）同序：bottomTab 组在设置正前方、设置最后。
+    val availableTabs = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).let { tabs ->
+        val bottomKeys = vpmBottomTabs.map { it.key }.toSet()
+        tabs.filter { it.key !in bottomKeys && it.key != Tab.Settings.key } +
+            tabs.filter { it.key in bottomKeys } +
+            tabs.filter { it.key == Tab.Settings.key }
+    }.filter { tabEntry ->
         navigationItems.any { it.key == tabEntry.key && it.available } &&
             (!navigationConfig.enabled || tabEntry.key !in navigationConfig.hidden)
     }

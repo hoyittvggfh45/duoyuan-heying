@@ -4,7 +4,7 @@
 包校验照 Koreplay ModulePackage/ModuleManifest 口径：
 manifest 必填、files 哈希全覆盖、signer.pub RSA>=2048、
 SHA256withRSA 验签、entry 类在 dex、sdk<=12、bottomTab。
-仿真：底栏 order（设置100 < 演员库110 最后一项）、
+仿真：底栏 order（网页65 < 演员库90 < 设置100 最后，可选区在演员库前）、
 卸载摘页签数据保留（VpmRuntime.uninstall 只删 modules/<id>，
 data/<id> 保留——源码断言）、成人门（manifest adult +
 插件本地开关默认开）。
@@ -136,17 +136,20 @@ def simulate_host():
         encoding="utf-8").read()
     orders = {
         "home": 0, "channel": 30, "shortDrama": 40,
-        "extensions": 50, "settings": 100, "actress": 110,
+        "extensions": 50, "webpages": 65, "actress": 90,
+        "settings": 100,
     }
     checks = {
         "settingsOrder100": 'Tab("settings", "设置"' in root_src
         and ", 100)" in root_src,
-        "actressOrder110AfterSettings": "110 + index" in root_src
-        and orders["actress"] > orders["settings"],
-        "bottomBeforeLibraryOptional":
-            "items.filter { it.key in bottomKeys } +\n"
-            "            com.github.tvbox.osc.mobile.ui.navigation"
-            ".libraryNavigationItems()" in root_src
+        "actressOrder90BeforeSettings": "90 + index" in root_src
+        and orders["webpages"] < orders["actress"] < orders["settings"],
+        "bottomAfterLibraryOptionalBeforeSettings":
+            "com.github.tvbox.osc.mobile.ui.navigation"
+            ".libraryNavigationItems() +\n"
+            "            items.filter { it.key in bottomKeys } +\n"
+            "            items.filter { it.key == Tab.Settings.key }"
+            in root_src
         and 'sortedBy { it.id == "com.fanren.actress" }' in root_src,
         "tabOnlyWhenEnabledBottomTab":
             "it.enabled && it.hasEntry && it.bottomTab" in root_src,

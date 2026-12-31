@@ -104,22 +104,21 @@ internal fun NavigationItem.isVisibleIn(config: NavigationConfig): Boolean =
 
 /**
  * bottomTab 模块页签（key 前缀 vpmBottom:，如演员库）锚定位置：
- * 紧跟设置（最后一个固定项，底栏没有「我的」项）之后、末位可选区
- * （历史/收藏）之前。自定义导航排序保存的是旧 key 列表，新装模块的
- * key 不在列表里会按 items 顺序追加到最后，所以排序后统一锚定，
- * 不受 config.order 影响；组内相对顺序保持传入顺序（演员库组内最后，
- * 由 MobileRoot 排序保证）。无设置项时插到可选区之前，无可选区则末尾。
+ * 设置正前方。底栏没有「我的」项，设置就是末位那个位置，演员库
+ * 要排在它前面、设置保持最后；默认顺序里组前是历史/收藏可选区。
+ * 自定义导航排序保存的是旧 key 列表，新装模块的 key 不在列表里
+ * 会按 items 顺序追加到最后，所以排序后统一锚定，不受
+ * config.order 漂移影响；组内相对顺序保持传入顺序（演员库组内
+ * 最后、紧贴设置，由 MobileRoot 排序保证）。用户隐藏/收进「更多」
+ * 在锚定之外照旧处理，设置恒显不可隐藏不动。无设置项时组落末尾
+ * （可选区之后）。
  */
 internal fun anchorBottomTabKeys(keys: List<String>): List<String> {
     val bottom = keys.filter { it.startsWith("vpmBottom:") }
     if (bottom.isEmpty()) return keys
     val rest = keys.filterNot { it.startsWith("vpmBottom:") }
     val settingsIndex = rest.indexOf("settings")
-    val insertAt = when {
-        settingsIndex >= 0 -> settingsIndex + 1
-        else -> rest.indexOfFirst { it == "history" || it == "favorites" }
-            .takeIf { it >= 0 } ?: rest.size
-    }
+    val insertAt = if (settingsIndex >= 0) settingsIndex else rest.size
     return rest.take(insertAt) + bottom + rest.drop(insertAt)
 }
 
@@ -226,7 +225,7 @@ fun SharedNavigationBar(
         val sorted = items.distinctBy { it.key }.filter { it.isVisibleIn(config) }
             .sortedBy { positions[it.key] ?: (config.order.size + items.indexOf(it)) }
             .map { item -> item.withOverride(config.itemOverrides[item.key], items, context) }
-        // bottomTab 页签（演员库）锚定在设置之后、可选区之前，不随自定义排序漂移
+        // bottomTab 页签（演员库）锚定在设置正前方，不随自定义排序漂移
         val byKey = sorted.associateBy { it.key }
         anchorBottomTabKeys(sorted.map { it.key }).mapNotNull { byKey[it] }
     }

@@ -74,7 +74,7 @@ data class VpmModuleInfo(
     val handlerTypes: Set<String> = emptySet(),
     val categories: List<String> = emptyList(),
     val navigationMode: String = "default",
-    /** 清单声明 bottomTab：底栏设置之后、可选区之前挂页签，卸载连页签一起没。 */
+    /** 清单声明 bottomTab：底栏可选区之后、设置正前方挂页签，卸载连页签一起没。 */
     val bottomTab: Boolean = false,
     /** manifest icon 原值：模块内相对路径或 HTTP(S) 地址，空为未声明。 */
     val icon: String = "",

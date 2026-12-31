@@ -42,44 +42,45 @@ class NavigationPlanTest {
         assertEquals(listOf("shortdrama", "ext:calc", "settings"), tight.overflow)
     }
 
-    @Test fun bottomTabAnchorsAfterSettingsBeforeOptionalLibrary() {
-        // 底栏无「我的」项：演员库紧跟设置之后、历史/收藏可选区之前
+    @Test fun bottomTabAnchorsBeforeSettingsAfterOptionalLibrary() {
+        // 底栏无「我的」项，设置就是末位：…网页→历史/收藏可选区→演员库→设置最后。
+        // 旧 key 列表不含演员库时它会被追加到最后，锚定后回到设置正前方。
         val keys = listOf(
             "home", "channel", "shortDrama", "ext:novel.main", "vpmExtensions",
-            "ext:webpages.tab", "settings", "history", "favorites",
+            "ext:webpages.tab", "history", "favorites", "settings",
             "vpmBottom:com.fanren.actress",
         )
         assertEquals(
             listOf(
                 "home", "channel", "shortDrama", "ext:novel.main", "vpmExtensions",
-                "ext:webpages.tab", "settings", "vpmBottom:com.fanren.actress",
-                "history", "favorites",
+                "ext:webpages.tab", "history", "favorites",
+                "vpmBottom:com.fanren.actress", "settings",
             ),
             anchorBottomTabKeys(keys),
         )
-        // 可选区未启用时演员库在设置之后、末尾
+        // 可选区未启用时演员库仍紧贴设置之前、设置最后
         assertEquals(
-            listOf("home", "settings", "vpmBottom:com.fanren.actress"),
-            anchorBottomTabKeys(listOf("home", "vpmBottom:com.fanren.actress", "settings")),
+            listOf("home", "vpmBottom:com.fanren.actress", "settings"),
+            anchorBottomTabKeys(listOf("home", "settings", "vpmBottom:com.fanren.actress")),
         )
-        // 多个 bottomTab 保持组内顺序（演员库组内最后由 MobileRoot 排序）
+        // 多个 bottomTab 保持组内顺序（演员库组内最后、紧贴设置，由 MobileRoot 排序）
         assertEquals(
             listOf(
-                "home", "settings", "vpmBottom:other", "vpmBottom:com.fanren.actress",
-                "history",
+                "home", "history", "vpmBottom:other", "vpmBottom:com.fanren.actress",
+                "settings",
             ),
             anchorBottomTabKeys(
                 listOf(
-                    "home", "settings", "history",
+                    "home", "history", "settings",
                     "vpmBottom:other", "vpmBottom:com.fanren.actress",
                 )
             ),
         )
-        // 无 bottomTab / 无设置时不乱序
+        // 无 bottomTab 时不乱序；无设置时兜底落末尾（可选区之后）
         assertEquals(six, anchorBottomTabKeys(six))
         assertEquals(
-            listOf("home", "vpmBottom:com.fanren.actress", "history"),
-            anchorBottomTabKeys(listOf("home", "history", "vpmBottom:com.fanren.actress")),
+            listOf("home", "history", "vpmBottom:com.fanren.actress"),
+            anchorBottomTabKeys(listOf("home", "vpmBottom:com.fanren.actress", "history")),
         )
     }
 
