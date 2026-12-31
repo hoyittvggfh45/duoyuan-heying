@@ -505,6 +505,40 @@ object VpmRuntime {
 
     private fun hostPrefs() = app.getSharedPreferences("vpm_host", Context.MODE_PRIVATE)
 
+    /**
+     * 唱KTV（org.local.ktv）手机模式无声兼容种子，只播一次。
+     *
+     * 定根（2026-12-31 真机：画面歌词在播、无声音；模块 v1.8 dex 反编译核查）：
+     * 模块手机模式默认走 VideoView/MediaPlayer 双机（主机播原唱轨、副机静音
+     * 预备伴奏轨），其自带「原播放器没声音切 Exo」自愈只在副机未 pending/
+     * ready 且 isMusicActive 为假时才判定——双机模式下副机静音播放恰使
+     * isMusicActive 为真、自愈检查又被 dualReady/dualPending 分支短路，
+     * 故在这类 MediaPlayer 解不出 MKV 音轨的容器上永远切不到 Exo。
+     * 宿主自带 media3 ExoPlayer + ffmpeg 扩展解码（core→player media3
+     * flavor，proguard 整包 keep），模块的 Exo 路径正是为此准备的
+     * （extensionRendererMode=ON、setVolume(1)、按 vocal 选音轨）。
+     * 模块以自身 prefs 的 phone_exo=1 决定手机模式走 Exo，宿主在入口
+     * attach 前一次性种入该开关；模块若判定 Exo 不可用会自行写回 0，
+     * 宿主凭 seeded 标志不再重种，不与模块/用户后续选择打架。
+     */
+    private fun seedKtvExoCompat(moduleId: String) {
+        runCatching {
+            val host = hostPrefs()
+            val seeded = host.getBoolean(KEY_KTV_EXO_SEEDED, false)
+            val ktvPrefs = app.getSharedPreferences("feimao_ktv_prefs", Context.MODE_PRIVATE)
+            val phoneExo = ktvPrefs.getInt("phone_exo", 0)
+            val exoAvailable = runCatching {
+                Class.forName("androidx.media3.exoplayer.ExoPlayer\$Builder")
+            }.isSuccess
+            if (!vpmShouldSeedKtvExo(moduleId, seeded, phoneExo, exoAvailable)) return
+            ktvPrefs.edit().putInt("phone_exo", 1).apply()
+            host.edit().putBoolean(KEY_KTV_EXO_SEEDED, true).apply()
+            log(moduleId, "唱KTV 手机模式已切宿主 Exo 播放（MediaPlayer 双机无声兼容）")
+        }.onFailure { log(moduleId, "唱KTV Exo 兼容种子失败：${it.javaClass.simpleName}") }
+    }
+
+    private const val KEY_KTV_EXO_SEEDED = "ktv_exo_seeded"
+
     /** 存量注册表独占收敛：双皮肤/双内置 handler 只保留先到者（默认首页优先）。 */
     private fun enforceExclusiveLocked() {
         val ordered = records.values.sortedByDescending { it.id == _defaultHomeId.value }
@@ -1002,6 +1036,7 @@ object VpmRuntime {
             if (nativeDir.isDirectory) nativeLoaded.add(record.id)
             val entryClass = loader.loadClass(manifest.entry)
             val entry = entryClass.getDeclaredConstructor().newInstance() as ModuleEntry
+            seedKtvExoCompat(record.id)
             val environment = Environment(record, loader)
             ModuleCalls.call(loader) { entry.attach(environment) }
             record.entry = entry
@@ -2203,3 +2238,16 @@ object VpmRuntime {
         }
     }
 }
+
+/**
+ * 唱KTV Exo 兼容种子判定（纯函数，见 VpmRuntime.seedKtvExoCompat）：
+ * 仅 org.local.ktv、宿主确有 media3 ExoPlayer、尚未种过且模块当前
+ * 未开 phone_exo 时种一次；已种过后模块/用户的选择一律尊重。
+ */
+internal fun vpmShouldSeedKtvExo(
+    moduleId: String,
+    alreadySeeded: Boolean,
+    phoneExo: Int,
+    exoAvailable: Boolean,
+): Boolean =
+    moduleId == "org.local.ktv" && exoAvailable && !alreadySeeded && phoneExo != 1
