@@ -115,10 +115,11 @@ jobs:
           - 修演员库页签位置：bottomTab 页签挪到设置正前方（order 90+index，设置 100 保持最后），可选历史/收藏在演员库之前，自定义排序锚定
           - 修唱KTV 没声音：VpmRuntime 入口 attach 前一次性种 phone_exo=1（仅 org.local.ktv、宿主有 media3 Exo、未种过才种），走 Exo 单机选轨；MusicK 无同病未动
           - 修演员库模块页顶部压状态栏：内嵌页容器按 statusBars|displayCutout top inset 自适应 padding，标题与右上角搜索/管理按钮避开时钟信号区（宿主侧修复，插件不升版）
+          - 修演员库作品详情播放按钮点了没进播放器：openMedia 强制起播所选线路、点播放关模块独立页露出宿主播放器、合成源自动换线、异常明示；演员库插件升 1.1.1，海报中央大播放键在插件包内
           - 单测 NavigationPlanTest、VpmKtvExoSeedTest 本批在 CI 真跑
           - 含上一版全部：同源自建市场插件 v1.0.45 置顶替换官方封印包、演员库置顶与第二源失败明示、扩展插件三排与「导入 py 源」、切站透视
           - AGPL-3.0 声明保留（LICENSE/DISCLAIMER 随仓）
-          - 真机未验：覆盖升级、演员库页签在设置正前方、唱KTV 出声与原唱/伴奏切换、演员库标题/搜索/管理避开状态栏、市场逐个插件安装、py 导入真播
+          - 真机未验：覆盖升级、演员库页签在设置正前方、唱KTV 出声与原唱/伴奏切换、演员库标题/搜索/管理避开状态栏、详情粉色播放键与海报大播放键真进播放器出画、市场逐个插件安装、py 导入真播
           EOF
           ls -lh Koreplay-release-arm64-20261231-3.apk Koreplay-release-arm64-20261231-3.apk.sha256 market-plugins.json
       - name: Upload build artifact

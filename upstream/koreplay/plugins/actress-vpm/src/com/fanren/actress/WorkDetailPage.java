@@ -144,16 +144,20 @@ final class WorkDetailPage extends Pages.BasePage {
         LinearLayout col = Ui.column(ctx);
         String cover = !work.pic.isEmpty() ? work.pic
                 : meta.optString("cover", "");
-        if (!cover.isEmpty()) {
-            ImageView image = new ImageView(ctx);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setBackground(Ui.round(Ui.SURFACE2, 0, ctx));
-            image.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    Ui.dp(ctx, 220)));
-            host.image(cover, image);
-            col.addView(image);
-        }
+        // 海报墙主播放键（用户令播放按钮要在海报墙）：点海报/大圆键
+        // 播第一条可用线路失败自动换线；下方粉按钮与线路列表保留。
+        col.addView(Ui.posterPlay(ctx, cover, host, 220, () -> {
+            if (lines.isEmpty()) {
+                host.message(filling
+                        ? "正在补链，稍等再点播放"
+                        : "暂无可播线路，正在去在线源补链…");
+                if (!filling) {
+                    fillLines(true, actresses, tags, related);
+                }
+            } else {
+                play(0, actresses);
+            }
+        }));
         String title = work.title;
         if (title.equals(work.code())
                 && !meta.optString("title", "").isEmpty()) {
@@ -342,9 +346,11 @@ final class WorkDetailPage extends Pages.BasePage {
                 }
                 JSONObject options = new JSONObject();
                 options.put("headers", headers);
+                // 集名统一「播放」：线路名标来源，换线匹配靠单集对应，
+                // 集名带来源名会让宿主按集名匹配永远对不上。
                 com.fongmi.vodplus.module.media.ModuleEpisode episode =
                         com.fongmi.vodplus.module.media.ModuleEpisode
-                                .direct("line-" + i, line.label, line.url)
+                                .direct("line-" + i, "播放", line.url)
                                 .options(options);
                 media.addLine(com.fongmi.vodplus.module.media.ModuleLine
                         .builder(line.label).addEpisode(episode).build());
@@ -352,11 +358,23 @@ final class WorkDetailPage extends Pages.BasePage {
                     media.start(line.label, "line-" + i);
                 }
             }
+            host.message("正在打开播放器…");
             host.openMedia(media.build());
             reportCount("play", actresses);
             recordHistory();
         } catch (Throwable t) {
-            host.play(lines.get(startIndex).url, work.title);
+            // 不静默：明示原因后回落单线直播，回落再失败也明示。
+            host.message("多线路播放失败（"
+                    + t.getClass().getSimpleName()
+                    + "），改播单条线路");
+            try {
+                host.play(lines.get(startIndex).url, work.title);
+            } catch (Throwable t2) {
+                host.message("播放失败："
+                        + t2.getClass().getSimpleName()
+                        + "，请换一条线路或补链");
+                return;
+            }
             reportCount("play", actresses);
             recordHistory();
         }

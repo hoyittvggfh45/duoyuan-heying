@@ -46,6 +46,7 @@ class VpmPageActivity : ComponentActivity(), me.jessyan.autosize.internal.Cancel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        synchronized(openInstances) { openInstances.add(this) }
         com.github.tvbox.osc.util.AppManager.getInstance().addActivity(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -478,12 +479,28 @@ class VpmPageActivity : ComponentActivity(), me.jessyan.autosize.internal.Cancel
     }
 
     override fun onDestroy() {
+        synchronized(openInstances) { openInstances.remove(this) }
         com.github.tvbox.osc.util.AppManager.getInstance().finishActivity(this)
         closeCurrentPage(releaseDetail = isFinishing)
         super.onDestroy()
     }
 
     companion object {
+        /** 当前打开的全部模块独立页（女优详情→作品详情可叠两层）。 */
+        private val openInstances = mutableSetOf<VpmPageActivity>()
+
+        /**
+         * 关掉全部模块独立页，露出底下的宿主界面。插件页里点播放走
+         * openMedia/play 时宿主详情开在 MainActivity 上，若不关插件页，
+         * 播放器被压在插件页下面，用户只看到按钮无反应。
+         */
+        fun finishAllPages() {
+            val pages = synchronized(openInstances) { openInstances.toList() }
+            for (page in pages) {
+                if (!page.isFinishing && !page.isDestroyed) page.finish()
+            }
+        }
+
         const val EXTRA_MODULE = "vpm_module"
         const val EXTRA_ROUTE = "vpm_route"
         const val EXTRA_INSTANCE = "vpm_instance"

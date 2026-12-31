@@ -463,18 +463,32 @@ final class Pages {
             LinearLayout head = Ui.row(ctx);
             head.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 14),
                     Ui.dp(ctx, 16), Ui.dp(ctx, 4));
-            android.widget.ImageView avatar =
-                    new android.widget.ImageView(ctx);
-            avatar.setScaleType(
-                    android.widget.ImageView.ScaleType.CENTER_CROP);
-            avatar.setBackground(Ui.round(Ui.SURFACE2, 36, ctx));
-            int size = Ui.dp(ctx, 72);
-            avatar.setLayoutParams(
-                    new LinearLayout.LayoutParams(size, size));
-            if (a != null && !a.avatar.isEmpty()) {
-                host.image(a.avatar, avatar);
-            }
-            head.addView(avatar);
+            // 女优详情海报播放徽标：点头像进其当前分类第一部作品
+            // 详情（海报大键真播），不乱跳其它女优/站点。
+            head.addView(Ui.avatarPlay(ctx,
+                    a == null ? "" : a.avatar, host, 72, () -> {
+                        host.message("正在打开作品…");
+                        bg(() -> "all".equals(kind)
+                                ? lib.main.byActressName(name, 1, 0)
+                                : lib.main.byActressNameKind(
+                                        name, "uncensored".equals(kind),
+                                        1, 0),
+                                works -> {
+                                    if (!alive) return;
+                                    if (works.isEmpty()) {
+                                        host.message(
+                                                "暂无可播作品");
+                                    } else {
+                                        openWork(host, works.get(0));
+                                    }
+                                },
+                                msg -> {
+                                    if (alive) {
+                                        host.message(
+                                                "打开失败：" + msg);
+                                    }
+                                });
+                    }));
             LinearLayout texts = new LinearLayout(ctx);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.setPadding(Ui.dp(ctx, 14), 0, 0, 0);
