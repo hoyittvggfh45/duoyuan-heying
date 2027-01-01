@@ -318,7 +318,18 @@ internal fun migrateBottomTabOrder(
     if (pending.isEmpty()) return config
     val anchored = config.anchoredBottomTabKeys + pending
     if (config.order.isEmpty()) return config.copy(anchoredBottomTabKeys = anchored)
-    val materialized = (config.order + defaultKeys).distinct()
+    // 保存列表缺的默认 key 按默认相对位置补入（不能一律追加到最后，
+    // 否则扩展等会被甩到设置后面）；已保存 key 的相对顺序不动
+    val materialized = config.order.distinct().toMutableList()
+    defaultKeys.forEachIndexed { index, key ->
+        if (key !in materialized) {
+            val anchor = (index - 1 downTo 0)
+                .firstNotNullOfOrNull { i ->
+                    materialized.indexOf(defaultKeys[i]).takeIf { it >= 0 }
+                }
+            materialized.add(if (anchor != null) anchor + 1 else 0, key)
+        }
+    }
     val rest = materialized.filterNot { it in pending }
     val settingsIndex = rest.indexOf("settings")
     val insertAt = if (settingsIndex >= 0) settingsIndex else rest.size
