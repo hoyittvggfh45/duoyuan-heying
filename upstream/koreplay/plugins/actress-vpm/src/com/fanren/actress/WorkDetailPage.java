@@ -356,11 +356,7 @@ final class WorkDetailPage extends Pages.BasePage {
         String label = line.label == null ? "" : line.label;
         if (url.contains("surrit.com")
                 || label.equalsIgnoreCase("MissAV")) {
-            String code = work.code();
-            return code.isEmpty()
-                    ? "https://www.missav123.nl/"
-                    : "https://www.missav123.nl/"
-                            + code.toLowerCase();
+            return "https://missav.ws/";
         }
         if (url.contains("hersav.me")
                 || label.toLowerCase().contains("whos")) {

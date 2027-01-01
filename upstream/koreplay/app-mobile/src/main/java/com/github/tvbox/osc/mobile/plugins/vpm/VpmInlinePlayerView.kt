@@ -150,7 +150,7 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context), InlinePlayer
             when {
                 line.url.contains("surrit.com", true) ||
                     line.label.equals("MissAV", true) ->
-                    headers["Referer"] = "https://www.missav123.nl/"
+                    headers["Referer"] = "https://missav.ws/"
                 line.url.contains("hersav.me", true) ->
                     headers["Referer"] = "https://whos.tv/"
             }
