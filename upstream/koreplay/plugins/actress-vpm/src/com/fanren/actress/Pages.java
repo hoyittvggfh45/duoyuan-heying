@@ -550,7 +550,8 @@ final class Pages {
             actions.addView(favBtn);
             Host.call(host, "fav.contains", Host.args("name", name),
                     data -> {
-                        faved = Boolean.TRUE.equals(data);
+                        faved = Host.obj(data)
+                                .optBoolean("faved");
                         favBtn.setText(faved ? "★ 已收藏" : "☆ 收藏");
                     }, msg -> {
                     });

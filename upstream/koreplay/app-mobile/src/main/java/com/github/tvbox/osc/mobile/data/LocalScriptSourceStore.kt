@@ -109,6 +109,7 @@ object LocalScriptSourceStore {
         for ((canonical, file) in byCanonical) {
             if (canonical in matched) continue
             val ext = extension(file.name) ?: continue
+            if ((ext == "package" || ext == "hpp") && classifyKeyunPackage(file, ext) == null) continue
             kept += newRecord(file, ext, digest(canonical), kept)
             added++
         }
@@ -166,9 +167,20 @@ object LocalScriptSourceStore {
                         it.sourceId == null && file.name.equals(input.name, ignoreCase = true) && file.isFile &&
                             file.length() == temp.length() && MD5.getFileMd5(file).let { it.isNotEmpty() && it == MD5.getFileMd5(temp) }
                     }
+                    // 客运站包（.hpp/商店包/iDuanJu 包/小果 wrapper/分享口令）先分类，
+                    // 911爆料等停写站与无法识别的包文件不登记。
+                    val classified = if (ext == "package" || ext == "hpp") {
+                        classifyKeyunPackage(temp, ext) ?: return@runCatching null
+                    } else null
                     val target = File(directory, old?.let { File(it.path).name } ?: uniqueFileName(directory, input.name))
                     Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                    old?.copy(sourceId = sourceId) ?: newRecord(target, ext, sourceId, merged)
+                    val base = old?.copy(sourceId = sourceId) ?: newRecord(target, ext, sourceId, merged)
+                    if (classified != null) {
+                        base.copy(
+                            type = classified.first,
+                            name = classified.second?.takeIf { it.isNotBlank() } ?: base.name,
+                        )
+                    } else base
                 } finally { temp.delete() }
             }.getOrNull() ?: continue
             val index = merged.indexOfFirst { it.id == record.id }
@@ -354,8 +366,18 @@ object LocalScriptSourceStore {
     private fun newRecord(file: File, extension: String, sourceId: String, existing: List<Record>): Record {
         val path = file.absolutePath
         val baseId = digest(path).take(16)
-        val type = extension.lowercase()
-        val prefix = if (type == "py") "py_" else "js_"
+        val classified = if (extension.lowercase() in keyunTypes || extension.lowercase() == "package") {
+            classifyKeyunPackage(file, extension.lowercase())
+        } else null
+        val type = classified?.first ?: extension.lowercase()
+        val prefix = when (type) {
+            "py" -> "py_"
+            "guo" -> "guo_"
+            "iduanju" -> "iduanju_"
+            "hghubx" -> "hghubx_"
+            "hpp" -> "hpp_"
+            else -> "js_"
+        }
         val baseKey = prefix + digest(path).take(12)
         val usedIds = existing.mapTo(HashSet()) { it.id }
         val usedKeys = existing.mapTo(HashSet()) { it.key }
@@ -373,7 +395,7 @@ object LocalScriptSourceStore {
         }
         return Record(
             id = id,
-            name = file.nameWithoutExtension,
+            name = classified?.second?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
             key = key,
             path = path,
             type = type,
@@ -388,11 +410,19 @@ object LocalScriptSourceStore {
             site.addProperty("key", item.key)
             site.addProperty("name", item.name)
             site.addProperty("type", item.siteType ?: 3)
-            site.addProperty(
-                "api",
-                item.apiUrl ?: (LocalConfig.toApi(File(item.path)) ?: item.path),
-            )
-            addFlexibleProperty(site, "ext", item.ext)
+            if (item.type in keyunTypes && item.path.isNotBlank()) {
+                // 客运站引擎站源：api 写语言标记，ext 写包文本，引擎 supports/create 据此认领。
+                site.addProperty("api", item.type)
+                val packageText = runCatching { File(item.path).readText(Charsets.UTF_8) }.getOrNull()
+                if (!packageText.isNullOrBlank()) site.addProperty("ext", packageText)
+                else addFlexibleProperty(site, "ext", item.ext)
+            } else {
+                site.addProperty(
+                    "api",
+                    item.apiUrl ?: (LocalConfig.toApi(File(item.path)) ?: item.path),
+                )
+                addFlexibleProperty(site, "ext", item.ext)
+            }
             addFlexibleProperty(site, "header", item.header)
             site.addProperty("searchable", 1)
             site.addProperty("quickSearch", 1)
@@ -458,7 +488,58 @@ object LocalScriptSourceStore {
     private fun extension(name: String): String? = when {
         name.endsWith(".py", ignoreCase = true) -> "py"
         name.endsWith(".js", ignoreCase = true) -> "js"
+        name.endsWith(".hpp", ignoreCase = true) -> "hpp"
+        name.endsWith(".json", ignoreCase = true) -> "package"
+        name.endsWith(".txt", ignoreCase = true) -> "package"
         else -> null
+    }
+
+    private val keyunTypes = setOf("guo", "iduanju", "hghubx", "hpp")
+
+    private fun isBlockedIdentity(vararg values: String?): Boolean {
+        for (value in values) {
+            val normalized = value.orEmpty().lowercase().replace(Regex("[\\s_\\-./:]+"), "")
+            if (normalized.contains("911爆料") || normalized.contains("爆料911") ||
+                normalized == "911" || normalized.contains("911baoliao")
+            ) return true
+        }
+        return false
+    }
+
+    /**
+     * 客运站包分类：返回 guo/iduanju/hghubx/hpp，停写站与无法识别返回 null。
+     * i短剧只认 com.iduanju.*，HGhubX 商店包拒绝该前缀，避免双登记。
+     */
+    private fun classifyKeyunPackage(file: File, fallbackType: String): Pair<String, String?>? {
+        if (file.length() > 16L * 1024 * 1024) return null
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        val trimmed = text.trim()
+        if (fallbackType == "hpp" || trimmed.contains("__hppMeta") || trimmed.contains("__hppFactory") ||
+            (trimmed.contains("export const meta") && trimmed.contains("export default"))
+        ) {
+            val metaName = Regex("name\\s*[:=]\\s*['\"]([^'\"]+)['\"]").find(trimmed)?.groupValues?.getOrNull(1)
+            if (isBlockedIdentity(metaName, file.nameWithoutExtension)) return null
+            return "hpp" to metaName
+        }
+        if (trimmed.startsWith("hghubx-src://")) return "hghubx" to null
+        if (!trimmed.startsWith("{")) return null
+        val obj = runCatching { JsonParser.parseString(trimmed).asJsonObject }.getOrNull() ?: return null
+        fun str(o: JsonObject?, key: String): String =
+            o?.get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        val manifest = obj.get("manifest")?.takeIf { it.isJsonObject }?.asJsonObject
+        if (isBlockedIdentity(
+                str(manifest, "id"), str(manifest, "name"),
+                str(obj, "id"), str(obj, "name"), str(obj, "moduleId"), str(obj, "moduleName"),
+                obj.get("hosts")?.toString(),
+            )
+        ) return null
+        if (obj.get("guoWrapper")?.takeIf { it.isJsonPrimitive }?.asBoolean == true && obj.has("code")) {
+            return "guo" to str(obj, "name").ifBlank { null }
+        }
+        val manifestId = str(manifest, "id")
+        if (manifestId.startsWith("com.iduanju.")) return "iduanju" to str(manifest, "name").ifBlank { null }
+        if (manifest != null && obj.has("code")) return "hghubx" to str(manifest, "name").ifBlank { null }
+        return null
     }
 
     private fun uniqueFileName(directory: File, original: String): String {

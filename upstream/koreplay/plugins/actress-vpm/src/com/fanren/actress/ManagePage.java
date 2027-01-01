@@ -277,10 +277,11 @@ final class ManagePage extends Pages.BasePage {
                     if (!alive) return;
                     JSONArray arr = Host.arr(data);
                     LinearLayout col = Ui.column(ctx);
-                    col.addView(Ui.title(ctx, "女优收藏"));
+                    col.addView(Ui.title(ctx, "收藏"));
+                    col.addView(Ui.section(ctx, "女优收藏"));
                     if (arr.length() == 0) {
                         col.addView(Ui.caption(ctx,
-                                "暂无收藏。在女优详情点收藏，"
+                                "暂无女优收藏。在女优详情点收藏，"
                                         + "收藏保存在插件数据目录，卸载插件不丢失。"));
                     }
                     java.util.List<Db.Actress> list =
@@ -298,12 +299,54 @@ final class ManagePage extends Pages.BasePage {
                             new Ui.ActressAdapter(host,
                                     a -> Pages.openActress(host, a.name));
                     adapter.setItems(list);
-                    android.widget.GridView grid =
-                            Ui.actressGrid(ctx, adapter);
-                    col.addView(grid, new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT, 0,
-                            1f));
-                    setContent(col);
+                    if (!list.isEmpty()) {
+                        android.widget.GridView grid =
+                                Ui.actressGrid(ctx, adapter);
+                        int rows = (list.size() + 3) / 4;
+                        grid.setLayoutParams(
+                                new LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams
+                                                .MATCH_PARENT,
+                                        Ui.dp(ctx, rows * 130)));
+                        col.addView(grid);
+                    }
+                    col.addView(Ui.section(ctx, "作品收藏"));
+                    LinearLayout works = Ui.column(ctx);
+                    col.addView(works);
+                    setContent(Ui.scroll(ctx, col));
+                    Host.call(host, "fav.work.list", null,
+                            workData -> {
+                                if (!alive) return;
+                                JSONArray workArr =
+                                        Host.arr(workData);
+                                if (workArr.length() == 0) {
+                                    works.addView(Ui.caption(ctx,
+                                            "暂无作品收藏。在作品详情点"
+                                                    + "「收藏作品」。"));
+                                }
+                                for (int i = 0;
+                                        i < workArr.length(); i++) {
+                                    JSONObject row =
+                                            workArr.optJSONObject(i);
+                                    if (row == null) continue;
+                                    String code = row.optString(
+                                            "code", "");
+                                    String vodId = row.optString(
+                                            "vodId",
+                                            code.toLowerCase());
+                                    String dbPath = row.optString(
+                                            "dbPath", "");
+                                    works.addView(Ui.listRow(ctx,
+                                            row.optString("title",
+                                                    code),
+                                            code,
+                                            () -> Pages.open(host,
+                                                    "work:" + vodId
+                                                            + "|"
+                                                            + dbPath)));
+                                }
+                            }, msg -> {
+                            });
                 }, msg -> {
                     if (alive) {
                         setContent(Ui.empty(ctx,

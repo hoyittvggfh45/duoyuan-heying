@@ -272,6 +272,12 @@ final class Host {
                 return favToggle(args.optString("name", ""));
             case "fav.contains":
                 return favContains(args.optString("name", ""));
+            case "fav.work.list":
+                return workFavRows();
+            case "fav.work.toggle":
+                return workFavToggle(args);
+            case "fav.work.contains":
+                return workFavContains(args.optString("code", ""));
             case "history.list":
                 return historyList(args.optInt("limit", 100));
             case "history.get":
@@ -867,6 +873,66 @@ final class Host {
                 kept.put(row);
             }
             writeJson(ledger("favs.json"),
+                    new JSONObject().put("favs", kept));
+            return new JSONObject().put("faved", !existed);
+        }
+    }
+
+    // 作品收藏（详情页收藏钮，鸿蒙视界详情同款入口）：与女优
+    // 收藏分账 work_favs.json，卸载保留、互不污染。
+    private static JSONArray workFavRows() {
+        JSONArray rows = readJson(ledger("work_favs.json"))
+                .optJSONArray("favs");
+        return rows == null ? new JSONArray() : rows;
+    }
+
+    private static Object workFavContains(String code)
+            throws Exception {
+        JSONArray rows = workFavRows();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row != null && code.equalsIgnoreCase(
+                    row.optString("code", ""))) {
+                return new JSONObject().put("faved", true);
+            }
+        }
+        return new JSONObject().put("faved", false);
+    }
+
+    private static Object workFavToggle(JSONObject args)
+            throws Exception {
+        String code = args.optString("code", "");
+        synchronized (LOCK) {
+            JSONArray rows = workFavRows();
+            JSONArray kept = new JSONArray();
+            boolean existed = false;
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                if (code.equalsIgnoreCase(
+                        row.optString("code", ""))) {
+                    existed = true;
+                } else {
+                    kept.put(row);
+                }
+            }
+            if (!existed) {
+                JSONObject row = new JSONObject();
+                row.put("code", code);
+                row.put("vodId", args.optString("vodId", ""));
+                row.put("dbPath", args.optString("dbPath", ""));
+                row.put("title", args.optString("title", code));
+                row.put("cover", args.optString("cover", ""));
+                row.put("at", System.currentTimeMillis());
+                // 新收藏排最前
+                JSONArray next = new JSONArray();
+                next.put(row);
+                for (int i = 0; i < kept.length(); i++) {
+                    next.put(kept.opt(i));
+                }
+                kept = next;
+            }
+            writeJson(ledger("work_favs.json"),
                     new JSONObject().put("favs", kept));
             return new JSONObject().put("faved", !existed);
         }

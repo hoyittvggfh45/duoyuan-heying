@@ -106,9 +106,33 @@ final class Overlay {
             java.util.Iterator<String> keys = meta.keys();
             while (keys.hasNext()) {
                 String k = keys.next();
-                String v = meta.optString(k, "");
-                if (!v.isEmpty() && merged.optString(k, "").isEmpty()) {
-                    merged.put(k, v);
+                Object v = meta.opt(k);
+                if (v instanceof org.json.JSONArray) {
+                    // 剧照/磁力数组并集保留数组形态（旧版 optString
+                    // 把数组压成字符串，详情 optJSONArray 读不到）
+                    org.json.JSONArray incoming =
+                            (org.json.JSONArray) v;
+                    org.json.JSONArray kept =
+                            merged.optJSONArray(k);
+                    if (kept == null) kept = new org.json.JSONArray();
+                    java.util.Set<String> seen =
+                            new java.util.HashSet<>();
+                    for (int i = 0; i < kept.length(); i++) {
+                        seen.add(kept.optString(i, ""));
+                    }
+                    for (int i = 0; i < incoming.length(); i++) {
+                        String item = incoming.optString(i, "");
+                        if (!item.isEmpty() && seen.add(item)) {
+                            kept.put(item);
+                        }
+                    }
+                    if (kept.length() > 0) merged.put(k, kept);
+                } else {
+                    String text = meta.optString(k, "");
+                    if (!text.isEmpty()
+                            && merged.optString(k, "").isEmpty()) {
+                        merged.put(k, text);
+                    }
                 }
             }
             ContentValues v = new ContentValues();

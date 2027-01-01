@@ -664,6 +664,9 @@ final class Crawler {
                 stripTags(first("<h3>(.*?)</h3>", html)));
         putIfEmpty(result.meta, "cover", unescape(first(
                 "class=\"bigImage\"[^>]*href=\"([^\"]+)\"", html)));
+        putIfEmpty(result.meta, "description", stripTags(unescape(
+                first("property=\"og:description\"[^>]*"
+                        + "content=\"([^\"]+)\"", html))));
         putIfEmpty(result.meta, "date", first(
                 "發行日期:</span>\\s*([0-9-]+)", html));
         putIfEmpty(result.meta, "duration", first(
@@ -873,6 +876,15 @@ final class Crawler {
                         "系列[^<]*<a[^>]*>(.*?)</a>", html)));
                 putIfEmpty(result.meta, "director", stripTags(first(
                         "導演[^<]*<a[^>]*>(.*?)</a>", html)));
+                putIfEmpty(result.meta, "score", stripTags(first(
+                        "(?:評分|评分)[^0-9]*([0-9]+(?:\\.[0-9]+)?"
+                                + "(?:\\s*分)?[^<]{0,24})",
+                        html)));
+                putIfEmpty(result.meta, "description",
+                        stripTags(unescape(first(
+                                "property=\"og:description\"[^>]*"
+                                        + "content=\"([^\"]+)\"",
+                                html))));
                 collectMagnets(html, result);
                 return;
             } catch (Exception e) {

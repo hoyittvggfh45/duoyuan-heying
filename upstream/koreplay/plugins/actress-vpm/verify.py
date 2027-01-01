@@ -24,7 +24,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(ROOT, "..", "..", "..", ".."))
 PKG = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    ROOT, "actress-v1.1.5.vpm")
+    ROOT, "actress-v1.1.6.vpm")
 DB = ("/home/hatch/workspace/hongmeng/yk8_merge_20261220/"
       "actress_library_slim_yk154.db")
 
@@ -105,6 +105,22 @@ def verify_package():
     for name in files:
         if name.endswith((".db", ".sqlite", ".pem", ".key")):
             errors.append("包内夹带 " + name)
+    # 详情页对齐鸿蒙视界断言（1.1.6）：分区文案在 dex、
+    # 页内播放走 InlinePlayer 契约、MissAV/whos Referer 在场、
+    # 不走 openMedia 跳页旧链。
+    dex_text = dex.decode("utf-8", "ignore")
+    for label in ("相关分类", "演员", "剧照", "播放线路",
+                  "磁力链接", "简介", "相关推荐", "收藏作品",
+                  "发行日期", "制作商", "全部 ",
+                  "https://missav.ws/", "https://whos.tv/",
+                  "fav.work.toggle", "stills:"):
+        if label not in dex_text:
+            errors.append("详情对齐缺文案 " + label)
+    if "Lcom/fongmi/vodplus/module/player/InlinePlayer;" \
+            not in classes:
+        errors.append("未引用 InlinePlayer 契约")
+    if "openMedia" in dex_text:
+        errors.append("仍走 openMedia 跳页旧链")
     blob = b"\n".join(files.values())
     for bad in (b"ghp_", b"github_pat_", b"PRIVATE KEY"):
         if bad in blob:

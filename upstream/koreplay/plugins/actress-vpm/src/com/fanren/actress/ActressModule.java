@@ -68,6 +68,13 @@ public final class ActressModule implements ModuleEntry {
             String dbPath = bar >= 0 ? rest.substring(bar + 1) : "";
             return new WorkDetailPage(vodId, dbPath);
         }
+        if (r.startsWith("stills:")) {
+            String rest = r.substring(7);
+            int bar = rest.lastIndexOf('|');
+            String vodId = bar >= 0 ? rest.substring(0, bar) : rest;
+            String dbPath = bar >= 0 ? rest.substring(bar + 1) : "";
+            return new WorkDetailPage.StillsPage(vodId, dbPath);
+        }
         if (r.equals("search")) return new Pages.SearchPage();
         if (r.equals("rank")) return new Pages.RankPage();
         if (r.equals("annual")) return new AnnualPage();

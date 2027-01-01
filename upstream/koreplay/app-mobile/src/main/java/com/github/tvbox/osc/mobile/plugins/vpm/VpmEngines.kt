@@ -54,12 +54,17 @@ internal object VpmEngines : ApiConfig.ModuleEngineBridge {
     override fun createSpider(sourceBean: SourceBean): Spider? {
         // 媒体推送合成站源优先于模块引擎分发。
         VpmMedia.spiderFor(sourceBean)?.let { return it }
+        // 911爆料整站停写：身份命中直接不创建、不登记，其余站源照常。
+        if (isBlockedSource(sourceBean)) {
+            VpmRuntime.log("keyun-guard", "已拦截停写站源登记")
+            return null
+        }
         val request = SourceRequest(
             sourceBean.key,
             sourceBean.api,
             sourceBean.ext,
             sourceBean.jar,
-            languageOf(sourceBean.api),
+            languageOf(sourceBean),
         )
         if (sourceBean.key.startsWith("module:")) {
             val moduleId = sourceBean.key.removePrefix("module:").substringBefore(':')
@@ -72,7 +77,10 @@ internal object VpmEngines : ApiConfig.ModuleEngineBridge {
                     .getOrNull()
                 if (created != null) {
                     created.siteKey = sourceBean.key
-                    runCatching { created.init(App.getInstance(), sourceBean.ext) }
+                    runCatching {
+                        created.initApi(SpiderApi())
+                        created.init(App.getInstance(), sourceBean.ext)
+                    }
                     return created
                 }
             }
@@ -146,10 +154,60 @@ internal object VpmEngines : ApiConfig.ModuleEngineBridge {
 
     fun proxyEngineIds(): List<String> = synchronized(proxyEngines) { proxyEngines.keys.toList() }
 
-    private fun languageOf(api: String): String = when {
-        api.contains(".js") -> "js"
-        api.contains(".py") -> "py"
-        else -> ""
+    /**
+     * 语言标记：js/py 之外补客运站四引擎。
+     * api 本身是语言名（guo/iduanju/hghubx/hpp）或 ext 是对应包文本时认领，
+     * i短剧与 HGhubX 按 manifest.id 前缀分工，避免双登记抢源。
+     */
+    private fun languageOf(sourceBean: SourceBean): String {
+        val api = sourceBean.api.orEmpty().trim().lowercase()
+        val ext = sourceBean.ext.orEmpty().trim()
+        when {
+            sourceBean.key.startsWith("module:com.keyun.engine.guo:") -> return "guo"
+            sourceBean.key.startsWith("module:com.keyun.engine.iduanju:") -> return "iduanju"
+            sourceBean.key.startsWith("module:com.keyun.engine.hghubx:") -> return "hghubx"
+            api == "guo" || api.endsWith(".guo") -> return "guo"
+            api == "iduanju" || api.endsWith(".iduanju") -> return "iduanju"
+            api == "hghubx" || api.endsWith(".hghubx") -> return "hghubx"
+            api == "hpp" || api.endsWith(".hpp") -> return "hpp"
+            ext.startsWith("hghubx-src://") -> return "hghubx"
+        }
+        if (ext.startsWith("{")) {
+            val obj = runCatching { org.json.JSONObject(ext) }.getOrNull()
+            if (obj != null) {
+                if (obj.optBoolean("guoWrapper", false) && obj.has("code")) return "guo"
+                val manifest = obj.optJSONObject("manifest")
+                val manifestId = manifest?.optString("id").orEmpty()
+                if (manifestId.startsWith("com.iduanju.")) return "iduanju"
+                if (manifest != null && obj.has("code")) return "hghubx"
+            }
+        }
+        if (ext.contains("__hppMeta") || ext.contains("__hppFactory") ||
+            (ext.contains("export const meta") && ext.contains("export default"))
+        ) return "hpp"
+        return when {
+            api.contains(".js") -> "js"
+            api.contains(".py") -> "py"
+            else -> ""
+        }
+    }
+
+    /** 911爆料身份守卫：key/api/name 或包内 manifest.id/name/hosts 命中即停写。 */
+    private fun isBlockedSource(sourceBean: SourceBean): Boolean {
+        fun blocked(value: String?): Boolean {
+            val normalized = value.orEmpty().lowercase().replace(Regex("[\\s_\\-./:]+"), "")
+            return normalized.contains("911爆料") || normalized.contains("爆料911") ||
+                normalized == "911" || normalized.contains("911baoliao")
+        }
+        if (blocked(sourceBean.key) || blocked(sourceBean.api) || blocked(sourceBean.name)) return true
+        val ext = sourceBean.ext.orEmpty().trim()
+        if (!ext.startsWith("{")) return false
+        val obj = runCatching { org.json.JSONObject(ext) }.getOrNull() ?: return false
+        val manifest = obj.optJSONObject("manifest")
+        if (manifest != null && (blocked(manifest.optString("id")) || blocked(manifest.optString("name")))) return true
+        return blocked(obj.optString("id")) || blocked(obj.optString("name")) ||
+            blocked(obj.optString("moduleId")) || blocked(obj.optString("moduleName")) ||
+            blocked(obj.opt("hosts")?.toString())
     }
 
     /** ModuleSource 落到现有站源体系的稳定 key。 */

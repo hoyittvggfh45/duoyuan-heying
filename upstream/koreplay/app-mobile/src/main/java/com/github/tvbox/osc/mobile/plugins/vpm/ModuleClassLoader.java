@@ -21,6 +21,22 @@ final class ModuleClassLoader extends DexClassLoader {
 
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        // okhttp3/okio：模块自带兼容实现时优先用模块的（客运站引擎需要 okhttp4 引用面，
+        // 宿主 okhttp 3.12 没有 Companion 等类），模块没有才回落宿主。
+        if (!bundled && (name.startsWith("okhttp3.") || name.startsWith("okio."))) {
+            synchronized (this) {
+                Class<?> value = findLoadedClass(name);
+                if (value == null) {
+                    try {
+                        value = findClass(name);
+                    } catch (ClassNotFoundException absent) {
+                        value = super.loadClass(name, false);
+                    }
+                }
+                if (resolve) resolveClass(value);
+                return value;
+            }
+        }
         if (shared(name)) return super.loadClass(name, resolve);
         synchronized (this) {
             Class<?> value = findLoadedClass(name);

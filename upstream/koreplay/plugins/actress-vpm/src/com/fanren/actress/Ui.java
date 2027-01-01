@@ -251,6 +251,160 @@ final class Ui {
         return bar;
     }
 
+    /** 分区标题行：左标题、右小字入口（剧照「全部 N >」同款）。 */
+    static View sectionHeader(Context c, String title,
+            String right, Runnable action) {
+        LinearLayout row = row(c);
+        row.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 8));
+        TextView t = text(c, title, 16, TEXT, true);
+        row.addView(t, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (right != null && !right.isEmpty()) {
+            TextView r = text(c, right, 13, MUTED, false);
+            r.setPadding(dp(c, 8), dp(c, 2), 0, dp(c, 2));
+            if (action != null) {
+                r.setOnClickListener(v -> action.run());
+            }
+            row.addView(r);
+        }
+        return row;
+    }
+
+    /** 胶囊标签（相关分类）：点按进标签列表。 */
+    static TextView chip(Context c, String label, Runnable action) {
+        TextView chip = text(c, label, 13, TEXT, false);
+        chip.setBackground(round(SURFACE2, 16, c));
+        chip.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
+        chip.setMaxLines(1);
+        chip.setEllipsize(TextUtils.TruncateAt.END);
+        if (action != null) chip.setOnClickListener(v -> action.run());
+        return chip;
+    }
+
+    /** 自动换行容器（鸿蒙视界相关分类 Wrap 同款排法）。 */
+    static final class FlowLayout extends ViewGroup {
+        FlowLayout(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int x = getPaddingLeft();
+            int y = getPaddingTop();
+            int rowHeight = 0;
+            int gap = dp(getContext(), 6);
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                measureChild(child, widthSpec, heightSpec);
+                int w = child.getMeasuredWidth();
+                int h = child.getMeasuredHeight();
+                if (x + w > width - getPaddingRight()
+                        && x > getPaddingLeft()) {
+                    x = getPaddingLeft();
+                    y += rowHeight + gap;
+                    rowHeight = 0;
+                }
+                x += w + gap;
+                rowHeight = Math.max(rowHeight, h);
+            }
+            setMeasuredDimension(width,
+                    y + rowHeight + getPaddingBottom());
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t,
+                int r, int b) {
+            int x = getPaddingLeft();
+            int y = getPaddingTop();
+            int rowHeight = 0;
+            int gap = dp(getContext(), 6);
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                int w = child.getMeasuredWidth();
+                int h = child.getMeasuredHeight();
+                if (x + w > r - l - getPaddingRight()
+                        && x > getPaddingLeft()) {
+                    x = getPaddingLeft();
+                    y += rowHeight + gap;
+                    rowHeight = 0;
+                }
+                child.layout(x, y, x + w, y + h);
+                x += w + gap;
+                rowHeight = Math.max(rowHeight, h);
+            }
+        }
+    }
+
+    /**
+     * 演员照片卡（鸿蒙视界详情演员区同款）：白卡 92 宽、内边距
+     * 4、照片 84x84、名字 13sp 深字居中；无头像出首字占位。
+     */
+    static View castCard(Context c, String name, String avatar,
+            PageHost host, Runnable action) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(round(0xFFFFFFFF, 10, c));
+        card.setPadding(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 6));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                dp(c, 92), ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(dp(c, 5), 0, dp(c, 5), 0);
+        card.setLayoutParams(p);
+        FrameLayout photo = new FrameLayout(c);
+        photo.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(c, 84), dp(c, 84)));
+        photo.setBackground(round(0xFFF1F1F3, 6, c));
+        if (avatar != null && !avatar.isEmpty()) {
+            ImageView image = new ImageView(c);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            host.image(avatar, image);
+            photo.addView(image);
+        } else {
+            TextView initial = text(c,
+                    name == null || name.isEmpty() ? "?"
+                            : name.substring(0, 1),
+                    26, 0xFF8E8E93, true);
+            initial.setGravity(Gravity.CENTER);
+            initial.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            photo.addView(initial);
+        }
+        card.addView(photo);
+        TextView label = text(c, name, 13, 0xFF191919, true);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(0, dp(c, 4), 0, 0);
+        card.addView(label);
+        if (action != null) card.setOnClickListener(v -> action.run());
+        return card;
+    }
+
+    /** 信息卡一行：左标签定宽 72、右值（番号行可点复制）。 */
+    static View infoRow(Context c, String label, String value,
+            Runnable action) {
+        LinearLayout row = row(c);
+        row.setPadding(0, dp(c, 5), 0, dp(c, 5));
+        TextView name = text(c, label + "：", 13, MUTED, false);
+        name.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(c, 72), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(name);
+        TextView val = text(c, value, 13, TEXT, false);
+        if (action != null) {
+            val.setPaintFlags(val.getPaintFlags()
+                    | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            val.setOnClickListener(v -> action.run());
+        }
+        row.addView(val, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
     static EditText searchBox(Context c, String hint) {
         EditText e = new EditText(c);
         e.setHint(hint);
