@@ -24,7 +24,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(ROOT, "..", "..", "..", ".."))
 PKG = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    ROOT, "actress-v1.1.4.vpm")
+    ROOT, "actress-v1.1.5.vpm")
 DB = ("/home/hatch/workspace/hongmeng/yk8_merge_20261220/"
       "actress_library_slim_yk154.db")
 

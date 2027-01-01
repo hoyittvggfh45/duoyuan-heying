@@ -350,6 +350,25 @@ final class WorkDetailPage extends Pages.BasePage {
      * 不跳播放器页、不关插件页。失败自动换下一条在宿主播放器内
      * 完成并经事件明示；全部失败事件回来明示并记死链。
      */
+    /** 库内线路按来源推断 Referer（防盗链 CDN 必需）。 */
+    private String refererFor(Db.Line line) {
+        String url = line.url == null ? "" : line.url.toLowerCase();
+        String label = line.label == null ? "" : line.label;
+        if (url.contains("surrit.com")
+                || label.equalsIgnoreCase("MissAV")) {
+            String code = work.code();
+            return code.isEmpty()
+                    ? "https://www.missav123.nl/"
+                    : "https://www.missav123.nl/"
+                            + code.toLowerCase();
+        }
+        if (url.contains("hersav.me")
+                || label.toLowerCase().contains("whos")) {
+            return "https://whos.tv/";
+        }
+        return "";
+    }
+
     private void play(int startIndex, List<Db.Actress> actresses) {
         if (lines.isEmpty()) {
             host.message("暂无可播线路，先补链");
@@ -372,8 +391,17 @@ final class WorkDetailPage extends Pages.BasePage {
                         : line.headers.entrySet()) {
                     headers.put(e.getKey(), e.getValue());
                 }
-                if (headers.length() == 0) {
+                if (!headers.has("User-Agent")) {
                     headers.put("User-Agent", Crawler.UA);
+                }
+                // 库内线路不带请求头：MissAV 的 surrit CDN 认
+                // Referer 防盗链，无头必 403（whos 无此门槛）。
+                // 按来源/域名补齐，与补链现查的头口径一致。
+                if (!headers.has("Referer")) {
+                    String referer = refererFor(line);
+                    if (!referer.isEmpty()) {
+                        headers.put("Referer", referer);
+                    }
                 }
                 JSONObject item = new JSONObject();
                 item.put("label", line.label);

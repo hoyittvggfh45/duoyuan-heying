@@ -144,14 +144,30 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context), InlinePlayer
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-        if (line.headers.isNotEmpty()) {
-            httpFactory.setDefaultRequestProperties(line.headers)
-            line.headers.entries
+        // 防盗链 CDN（MissAV surrit 等）认 Referer：插件没带时宿主按域名兜底
+        val headers = line.headers.toMutableMap()
+        if (headers.keys.none { it.equals("Referer", true) }) {
+            when {
+                line.url.contains("surrit.com", true) ||
+                    line.label.equals("MissAV", true) ->
+                    headers["Referer"] = "https://www.missav123.nl/"
+                line.url.contains("hersav.me", true) ->
+                    headers["Referer"] = "https://whos.tv/"
+            }
+        }
+        if (headers.isNotEmpty()) {
+            httpFactory.setDefaultRequestProperties(headers)
+            headers.entries
                 .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
                 ?.let { httpFactory.setUserAgent(it.value) }
         }
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(line.url))
+            .apply {
+                if (line.url.contains(".m3u8", true)) {
+                    setMimeType("application/x-mpegURL")
+                }
+            }
             .setMediaId("vpm-inline-$index")
             .build()
         val source = DefaultMediaSourceFactory(context)

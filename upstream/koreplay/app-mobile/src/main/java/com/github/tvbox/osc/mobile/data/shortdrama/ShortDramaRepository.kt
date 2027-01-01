@@ -576,7 +576,7 @@ object ShortDramaRepository {
     fun clearBrowse() = writeProgress("browse", emptyList())
     fun clearFavorites() = writeProgress("favorites", emptyList())
 
-    private suspend fun <T> optional(block: suspend () -> T): T? = try { block() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+    private suspend fun <T> optional(block: suspend () -> T): T? = try { block() } catch (cancel: CancellationException) { throw cancel } catch (_: Throwable) { null }
     private fun optionalJson(value: String) = runCatching { JSONObject(value) }.getOrNull()
     private fun optionalArray(value: String) = runCatching { JSONArray(value) }.getOrNull()
     private fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key, "")

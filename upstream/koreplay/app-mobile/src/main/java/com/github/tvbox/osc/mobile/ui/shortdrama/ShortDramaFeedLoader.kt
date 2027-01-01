@@ -93,7 +93,7 @@ internal class ShortDramaFeedLoader(
                             ?: throw IllegalStateException("推荐源请求超时")
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         cursor.failures = (cursor.failures + 1).coerceAtMost(4)
                         cursor.availableAt = now() + (5_000L shl cursor.failures).coerceAtMost(60_000L)
                         emptyList()

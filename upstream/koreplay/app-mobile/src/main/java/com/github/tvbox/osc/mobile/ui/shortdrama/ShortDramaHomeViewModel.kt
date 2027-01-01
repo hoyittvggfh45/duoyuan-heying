@@ -77,6 +77,16 @@ internal class ShortDramaHomeViewModel : ViewModel() {
     private val detailCache = LinkedHashMap<String, DramaDetail>(DETAIL_CACHE_SIZE, .75f, true)
 
     fun syncSources(force: Boolean = false) {
+        // 源运行时（py/node 插件）抛 Error 也不能闪退：降级为空源明示
+        runCatching { syncSourcesInner(force) }.onFailure { error ->
+            if (error is CancellationException) throw error
+            mutable.update { it.copy(homeLoading = false, feedLoading = false,
+                feedError = "短剧源加载失败，请切换站点或重试",
+                homeError = "短剧源加载失败，请切换站点或重试") }
+        }
+    }
+
+    private fun syncSourcesInner(force: Boolean) {
         val sources = ShortDramaRepository.sources()
         val selected = ShortDramaRepository.selectedSource()
         val signature = Hawk.get(HawkConfig.API_URL, "") + "|" + sources.joinToString("|") { "${it.key}:${it.api}:${it.name}" }
@@ -268,7 +278,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (failure: Exception) {
+            } catch (failure: Throwable) {
                 if (generation == feedGeneration && request == feedRequest && mutable.value.feed.isEmpty()) {
                     mutable.update { it.copy(feedError = failure.message ?: "加载推荐失败，请重试") }
                 }
@@ -408,7 +418,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
                 trimDetailCache(detailWindow.map { it.key }.toSet())
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 if (generation == feedGeneration) mutable.update { it.copy(feedDetailErrors = it.feedDetailErrors + (item.key to (error.message ?: "加载失败"))) }
             } finally {
                 if (generation == feedGeneration && detailJobs[item.key] === coroutineContext[Job]) {

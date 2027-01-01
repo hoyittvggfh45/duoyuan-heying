@@ -295,9 +295,9 @@ private fun DramaFeed(
             }
             VerticalPager(
                 state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
-                key = { index -> state.feed[index].key },
+                key = { index -> state.feed.getOrNull(index)?.key ?: "gone-$index" },
             ) { index ->
-                val item = state.feed[index]
+                val item = state.feed.getOrNull(index) ?: return@VerticalPager
                 val detail = state.feedDetails[item.key]
                 val error = state.feedDetailErrors[item.key]
                 val current = pager.settledPage == index
