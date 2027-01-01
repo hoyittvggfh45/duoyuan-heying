@@ -233,6 +233,24 @@ final class Ui {
         return scroll;
     }
 
+    /**
+     * 下钻页页内返回条：当前页签内逐级回退上一层（宿主页栈弹栈；
+     * 独立页打开时 host.back 关本页），不跳页、底栏常驻。
+     */
+    static View backBar(Context c, Runnable action) {
+        LinearLayout bar = row(c);
+        bar.setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 2));
+        TextView back = text(c, "‹ 返回", 15, TEXT, true);
+        back.setBackground(round(SURFACE, 10, c));
+        back.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+        back.setContentDescription("返回上一层");
+        if (action != null) {
+            back.setOnClickListener(v -> action.run());
+        }
+        bar.addView(back);
+        return bar;
+    }
+
     static EditText searchBox(Context c, String hint) {
         EditText e = new EditText(c);
         e.setHint(hint);

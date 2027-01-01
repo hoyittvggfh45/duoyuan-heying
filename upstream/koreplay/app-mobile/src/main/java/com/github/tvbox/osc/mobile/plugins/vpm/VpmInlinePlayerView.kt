@@ -21,6 +21,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import androidx.annotation.Keep
+import com.fongmi.vodplus.module.player.InlinePlayer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.function.Consumer
@@ -29,21 +31,19 @@ import java.util.function.Consumer
  * 插件页内播放器（宿主侧）：VPM 插件详情页内嵌播放，不跳宿主播放器页、
  * 不关插件页。演员库作品详情海报区即播放区走这里。
  *
- * 插件 SDK（module-sdk.jar）没有页内播放口，插件经父类加载器反射
- * 实例化本类（公开构造与公开方法即契约，不要改名）：
- * - [setEventListener] 收 JSON 事件字符串：
- *   {"type":"line","index":0,"label":"MissAV"} 切线/起播
- *   {"type":"playing","index":0} 真出画开始播
- *   {"type":"error","index":0,"message":"中文原因"} 全部线路失败
- *   {"type":"ended","index":0} 播完
- * - [setLines] 传线路 JSON 数组 [{"label","url","headers":{}}] 与起播下标
- * - [playLine] 页内切单条线路；[stopPlayback]/[releasePlayer] 返回/销毁停播
- * - [exitFullscreenIfNeeded] 全屏时先退全屏（插件 onBack 先问它）
+ * 契约是 SDK 命名空间的 [InlinePlayer] 接口（源码在本仓 app-mobile，
+ * 插件 build.py 纳入同一源文件编译期对齐）：插件只反射实例化本类一次，
+ * 之后强转接口调用，不再逐方法反射。R8 曾把反射调用的
+ * setLines/playLine/stopPlayback/releasePlayer/exitFullscreenIfNeeded/
+ * isFullscreen/togglePlay 全裁掉致真机黑屏，现由接口引用 +
+ * proguard keep + @Keep 三重保活，类名与公开成员不许改名裁剪。
+ * 事件与线路 JSON 格式见 [InlinePlayer]。
  *
  * 内核复用宿主现行 media3 ExoPlayer（与点播/听书同一套），带线路
  * headers、失败自动换下一条、PlayerView 控制器给播放/暂停/进度/全屏。
  */
-class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
+@Keep
+class VpmInlinePlayerView(context: Context) : FrameLayout(context), InlinePlayer {
 
     private data class Line(
         val label: String,
@@ -98,12 +98,12 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
         }
     }
 
-    fun setEventListener(listener: Consumer<String>?) {
+    override fun setEventListener(listener: Consumer<String>?) {
         this.listener = listener
     }
 
     /** 设置全部线路并从 [startIndex] 起播。JSON 解析失败明示事件不静默。 */
-    fun setLines(linesJson: String, startIndex: Int, title: String) {
+    override fun setLines(linesJson: String, startIndex: Int, title: String) {
         this.title = title
         val parsed = runCatching {
             val array = JSONArray(linesJson)
@@ -120,7 +120,7 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
                 )
             }.filter { it.url.isNotBlank() }
         }.getOrElse { error ->
-            emit("error", -1, "播放失败：线路数据损坏（${error.javaClass.simpleName}）")
+            emit("error", -1, "播放失败：线路数据损坏，请补链后重试")
             return
         }
         if (parsed.isEmpty()) {
@@ -132,7 +132,7 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
     }
 
     /** 页内切到第 [index] 条线路真播。 */
-    fun playLine(index: Int) {
+    override fun playLine(index: Int) {
         if (released || index !in lines.indices) return
         currentIndex = index
         val line = lines[index]
@@ -162,13 +162,13 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
         exo.playWhenReady = true
     }
 
-    fun togglePlay() {
+    override fun togglePlay() {
         val exo = player ?: return
         if (exo.isPlaying) exo.pause() else exo.play()
     }
 
     /** 返回/离开页面停播（保留线路，可再点播）。 */
-    fun stopPlayback() {
+    override fun stopPlayback() {
         player?.let {
             it.playWhenReady = false
             it.stop()
@@ -177,7 +177,7 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
     }
 
     /** 页面销毁彻底释放。 */
-    fun releasePlayer() {
+    override fun releasePlayer() {
         released = true
         if (fullscreen) exitFullscreen()
         playerView.player = null
@@ -187,13 +187,13 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
     }
 
     /** 全屏中返回键先退全屏。返回 true 表示已消费这次返回。 */
-    fun exitFullscreenIfNeeded(): Boolean {
+    override fun exitFullscreenIfNeeded(): Boolean {
         if (!fullscreen) return false
         exitFullscreen()
         return true
     }
 
-    fun isFullscreen(): Boolean = fullscreen
+    override fun isFullscreen(): Boolean = fullscreen
 
     private fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
@@ -243,8 +243,8 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
                     } else {
                         emit(
                             "error", failed,
-                            "播放失败：全部 ${lines.size} 条线路都播不了" +
-                                "（${error.errorCodeName}），请补链或换一部",
+                            "播放失败：全部 ${lines.size} 条线路都播不了，" +
+                                "请补链或换一部",
                         )
                     }
                 }

@@ -32,8 +32,10 @@ import java.util.concurrent.Executors;
  * 详情 / work:id 作品详情 / search 搜索 / rank 榜单 /
  * annual 2026榜 / tags 标签分类 / tag: / category: /
  * prefix: 厂牌 / manage 数据库管理（导入/挂载/收藏/历史）。
- * 路由参数编码进 route，instanceId=route（宿主同 route+
- * instanceId 弹回既有页，不重复开）。
+ * 路由参数编码进 route，instanceId=route。底栏页签内下钻走
+ * 宿主内嵌页栈（当前页面内压栈切换、底栏常驻、返回逐级
+ * 回退），openPage 不再推独立全屏页；扩展页/设置独立打开时
+ * 仍是独立页栈，返回条与系统返回同口径逐级退。
  */
 final class Pages {
 
@@ -76,6 +78,7 @@ final class Pages {
         PageHost host;
         Context ctx;
         LinearLayout root;
+        private LinearLayout contentHolder;
         volatile boolean alive = true;
 
         @Override
@@ -83,6 +86,14 @@ final class Pages {
             this.host = host;
             this.ctx = host.context();
             root = Ui.column(ctx);
+            // 下钻页常驻页内返回条（首页是页签根页不加）：点按
+            // 在当前页签内回退上一层，加载态下也在，不跳页。
+            if (!(this instanceof HomePage)) {
+                root.addView(Ui.backBar(ctx, () -> host.back()));
+            }
+            contentHolder = Ui.column(ctx);
+            root.addView(contentHolder, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             build();
             return root;
         }
@@ -96,8 +107,8 @@ final class Pages {
 
         void setContent(View view) {
             if (!alive) return;
-            root.removeAllViews();
-            root.addView(view, new LinearLayout.LayoutParams(
+            contentHolder.removeAllViews();
+            contentHolder.addView(view, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.MATCH_PARENT));
         }

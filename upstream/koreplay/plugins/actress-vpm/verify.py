@@ -24,7 +24,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(ROOT, "..", "..", "..", ".."))
 PKG = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    ROOT, "actress-v1.1.3.vpm")
+    ROOT, "actress-v1.1.4.vpm")
 DB = ("/home/hatch/workspace/hongmeng/yk8_merge_20261220/"
       "actress_library_slim_yk154.db")
 
@@ -160,6 +160,13 @@ def simulate_host():
             and 'File(root(), "data/$id")' in runtime,
         "embeddedViewClosesOnDisable":
             "createBottomTabView" in runtime,
+        # 页签内下钻当前页面显示：宿主内嵌页栈压栈 + 返回分发
+        # + 插件下钻页返回条，不推独立全屏页。
+        "bottomTabInPageStack":
+            "handleBottomTabBack" in runtime
+            and "stackRoute = route" in runtime
+            and "VpmRuntime.handleBottomTabBack(tab.vpmModuleId)"
+            in root_src,
     }
     return {"orders": orders, "checks": checks,
             "allPass": all(checks.values())}

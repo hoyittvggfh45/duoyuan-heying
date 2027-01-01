@@ -11,9 +11,10 @@ import java.util.List;
 
 /**
  * 🔞演员库 Koreplay VPM 原生 dex 插件入口（com.fanren.actress）。
- * 清单 bottomTab=true：装上底栏最后一个位置出演员库页签，
+ * 清单 bottomTab=true：装上底栏设置正前方出演员库页签，
  * 卸载连页签一起没、数据保留（宿主 VpmRuntime 机制）。
- * 扩展页三列网格里同样可打开；页内搜索/榜单/管理齐全。
+ * 页签内全部下钻在当前页面内压栈切换（宿主内嵌页栈），
+ * 底栏常驻、返回逐级回退；扩展页三列网格里同样可打开。
  */
 public final class ActressModule implements ModuleEntry {
 

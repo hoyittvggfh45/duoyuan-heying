@@ -1543,10 +1543,20 @@ object VpmRuntime {
     }
 
     /**
+     * bottomTab 页签容器缓存（moduleId → versionCode to 容器）：
+     * 切走底栏 tab 时 Compose 拆掉 AndroidView，容器 detach 只
+     * onHidden 不销毁，切回原容器复用，页栈与列表状态保留；
+     * 模块停用/卸载/Activity 销毁时容器 close 自行摘缓存；
+     * 插件升版（versionCode 变）旧容器作废重建，不跑旧代码页。
+     */
+    private val bottomTabViews = HashMap<String, Pair<Int, VpmEmbeddedPageView>>()
+
+    /**
      * 底栏页签内嵌模块页（bottomTab 模块）：路由取模块 tabs 首项，
      * 无 tabs 回落 desktopRoute/homeRoute。模块停用/卸载时
      * VpmEmbeddedPageView 自行撤下，底栏项由 MobileRoot 按
-     * modules 快照增删。
+     * modules 快照增删。容器带页栈：模块内下钻在当前页签内
+     * 压栈切换，底栏常驻，不推独立全屏页。
      */
     fun createBottomTabView(
         activity: Activity,
@@ -1562,12 +1572,53 @@ object VpmRuntime {
                 record.manifest.json.optString("homeRoute").trim()
             }
         if (route.isBlank()) return null
-        return createEmbedded(
+        val cached = synchronized(lock) { bottomTabViews[moduleId] }
+        if (cached != null) {
+            val (versionCode, container) = cached
+            if (!container.isDestroyed && container.ownerActivity === activity &&
+                !activity.isDestroyed && versionCode == record.manifest.versionCode
+            ) {
+                // 快速切 tab 时旧 AndroidView 可能还在退场动画里
+                // 挂着容器，先摘下再交新组合，防双父容器异常。
+                (container.parent as? android.view.ViewGroup)?.removeView(container)
+                container.updateRootBackAction(backAction)
+                return container
+            }
+            container.close()
+        }
+        val holder = arrayOfNulls<VpmEmbeddedPageView>(1)
+        val created = createEmbedded(
             activity, moduleId, "bottomTab", JSONObject(), null, null,
             emptySet(), inlineSlot = false, vodHome = false,
             themeMode = VpmThemeMode.INHERIT_ONLY, systemBarsAllowed = false,
             fillHeight = true, backAction = backAction,
+            stackRoute = route,
+            onContainerClosed = {
+                synchronized(lock) {
+                    if (bottomTabViews[moduleId]?.second === holder[0]) {
+                        bottomTabViews.remove(moduleId)
+                    }
+                }
+            },
         ) { entry -> entry.pages()?.create(route, "bottomTab") }
+        if (created is VpmEmbeddedPageView) {
+            holder[0] = created
+            synchronized(lock) {
+                bottomTabViews[moduleId] = record.manifest.versionCode to created
+            }
+        }
+        return created
+    }
+
+    /**
+     * bottomTab 页签系统返回分发：先问页栈（栈顶 onBack 消费
+     * 或逐级弹栈），返回 true 表示已在模块内处理；false 表示
+     * 已在根页，MobileRoot 据此离开模块回首页 tab。
+     */
+    fun handleBottomTabBack(moduleId: String): Boolean {
+        val container = synchronized(lock) { bottomTabViews[moduleId]?.second }
+            ?: return false
+        return container.handleBack()
     }
 
     internal fun createEmbedded(
@@ -1584,6 +1635,8 @@ object VpmRuntime {
         systemBarsAllowed: Boolean,
         fillHeight: Boolean,
         backAction: () -> Unit,
+        stackRoute: String? = null,
+        onContainerClosed: (() -> Unit)? = null,
         pageFactory: (ModuleEntry) -> ModulePage?,
     ): View? {
         val record = synchronized(lock) { records[moduleId] } ?: return null
@@ -1632,7 +1685,73 @@ object VpmRuntime {
             ModuleCalls.run(moduleId, "page.destroy") { page.destroy() }
             return null
         }
-        return VpmEmbeddedPageView(activity, moduleId, page, host, view, fillHeight)
+        // 页栈建页工厂（仅 bottomTab 页签）：下钻页与根页同容器
+        // 同 selection/detail/path，主题按二级页 ALWAYS（与独立
+        // 页口径一致），返回动作由容器注入弹栈。建页/渲染失败
+        // 返回 null，容器回落独立页打开，不让下钻无反应。
+        val entryFactory: ((String, String, () -> Unit) -> VpmStackEntry?)? =
+            if (stackRoute == null) {
+                null
+            } else {
+                { route, instanceId, popAction ->
+                    val pushed = try {
+                        entry.pages()?.create(route, instanceId)
+                    } catch (error: Exception) {
+                        log(moduleId, "页面创建失败：${error.javaClass.simpleName}")
+                        null
+                    } catch (error: LinkageError) {
+                        log(moduleId, "页面创建失败：${error.javaClass.simpleName}")
+                        null
+                    }
+                    if (pushed == null) {
+                        null
+                    } else {
+                        val pushedHost = VpmPageHost(
+                            activity = activity,
+                            moduleId = moduleId,
+                            moduleName = record.manifest.name,
+                            instance = instanceId,
+                            environment = environment,
+                            selectionData = selection,
+                            detailHost = detail,
+                            contentHost = content,
+                            path = path,
+                            inlineSlot = inlineSlot,
+                            vodHome = vodHome,
+                            themeMode = VpmThemeMode.ALWAYS,
+                            inheritHostTheme = record.manifest.inheritHostTheme,
+                            systemBarsAllowed = systemBarsAllowed,
+                            isSheet = false,
+                            backAction = popAction,
+                        )
+                        pushedHost.edgeToEdgeEnabled =
+                            runCatching { pushed.edgeToEdge() }.getOrDefault(false)
+                        val pushedView = try {
+                            pushed.createView(pushedHost, null)
+                        } catch (error: Exception) {
+                            log(moduleId, "页面渲染失败：${error.javaClass.simpleName}")
+                            null
+                        } catch (error: LinkageError) {
+                            log(moduleId, "页面渲染失败：${error.javaClass.simpleName}")
+                            null
+                        }
+                        if (pushedView == null) {
+                            pushedHost.close()
+                            ModuleCalls.run(moduleId, "page.destroy") { pushed.destroy() }
+                            null
+                        } else {
+                            VpmStackEntry(pushed, pushedHost, pushedView, route, instanceId)
+                        }
+                    }
+                }
+            }
+        return VpmEmbeddedPageView(
+            activity, moduleId, page, host, view, fillHeight,
+            rootRoute = stackRoute ?: "",
+            rootInstanceId = instance,
+            entryFactory = entryFactory,
+            onClosed = onContainerClosed,
+        )
     }
 
     // ---- 2b：菜单、模块页与 tabs ----

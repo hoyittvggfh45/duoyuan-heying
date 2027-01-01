@@ -8,6 +8,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.fongmi.vodplus.module.player.InlinePlayer;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -19,10 +21,12 @@ import java.util.List;
  * 多线路（库内 + 覆盖层补链 + 磁力）、剧照、相关作品。
  * 播放走当前页面内嵌播放器（用户令）：海报区即播放区，点海报键
  * 在详情页内直接播，不跳播放器页、不关插件页。宿主
- * VpmInlinePlayerView（media3 Exo 内核）经父类加载器反射实例化，
- * 线路带 headers、失败自动换下一条、点单条线路页内切线；
- * 旧宿主没有页内播放器时明示升级，不再走 openMedia 跳页旧链
- * （真机实测只弹「正在打开播放器…」退回列表播不了）。
+ * VpmInlinePlayerView（media3 Exo 内核）只反射实例化一次，之后
+ * 强转 InlinePlayer 契约接口编译期调用（逐方法反射曾被宿主 R8
+ * 裁掉方法致真机黑屏，已根除），线路带 headers、失败自动换
+ * 下一条并明示、点单条线路页内切线；旧宿主契约不全时纯中文
+ * 明示升级，不再走 openMedia 跳页旧链（真机实测只弹「正在
+ * 打开播放器…」退回列表播不了）。
  * 磁力在 Koreplay 无边下边播引擎，详情保留磁力行并明示。
  * 进详情计 browse、起播计 play（count.report）。
  * 无库内线路时自动补链（详情自动补链写回覆盖层）。
@@ -38,10 +42,16 @@ final class WorkDetailPage extends Pages.BasePage {
     private JSONObject meta = new JSONObject();
     private boolean filling;
     private long resumePositionMs;
-    /** 页内播放器（宿主 VpmInlinePlayerView 反射实例），render 重建时复用不中断播放。 */
-    private View inlinePlayer;
+    /** 页内播放器视图（宿主 VpmInlinePlayerView 实例），render 重建时复用不中断播放。 */
+    private View inlinePlayerView;
+    /** 同一实例的契约接口面，编译期调用不再逐方法反射。 */
+    private InlinePlayer inlinePlayer;
+    /** 宿主契约不全（旧版）标记，提示升级且不再反复试。 */
+    private boolean inlineUnsupported;
     private FrameLayout posterBox;
     private int currentLine = -1;
+    /** 用户点选的起播线路；事件回来下标不同即死线自动换线。 */
+    private int expectedLine = -1;
 
     WorkDetailPage(String vodId, String dbPath) {
         this.vodId = vodId;
@@ -160,7 +170,7 @@ final class WorkDetailPage extends Pages.BasePage {
         posterBox = new FrameLayout(ctx);
         posterBox.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 220)));
-        if (inlinePlayer != null) {
+        if (inlinePlayerView != null) {
             attachInlinePlayer();
         } else {
             posterBox.addView(Ui.posterPlay(ctx, cover, host, 220, () -> {
@@ -338,17 +348,20 @@ final class WorkDetailPage extends Pages.BasePage {
     /**
      * 当前页面播放（用户令）：海报区换成宿主页内播放器直接播，
      * 不跳播放器页、不关插件页。失败自动换下一条在宿主播放器内
-     * 完成；全部失败事件回来明示并记死链。
+     * 完成并经事件明示；全部失败事件回来明示并记死链。
      */
     private void play(int startIndex, List<Db.Actress> actresses) {
         if (lines.isEmpty()) {
             host.message("暂无可播线路，先补链");
             return;
         }
-        View player = ensureInlinePlayer(actresses);
+        InlinePlayer player = ensureInlinePlayer();
         if (player == null) {
-            host.message("当前 Koreplay 版本不支持页内播放，"
-                    + "请升级到 2027.01.01 后再播");
+            host.message(inlineUnsupported
+                    ? "当前 Koreplay 版本不支持页内播放，"
+                            + "请升级 Koreplay 到 2027.01.02 后再播"
+                    : "页内播放启动失败，请重试；"
+                            + "仍不行请升级 Koreplay 到 2027.01.02 后再播");
             return;
         }
         try {
@@ -369,36 +382,46 @@ final class WorkDetailPage extends Pages.BasePage {
                 arr.put(item);
             }
             attachInlinePlayer();
-            player.getClass()
-                    .getMethod("setLines", String.class, int.class,
-                            String.class)
-                    .invoke(player, arr.toString(), startIndex,
-                            work.title);
+            expectedLine = startIndex;
+            player.setLines(arr.toString(), startIndex, work.title);
             reportCount("play", actresses);
             recordHistory();
         } catch (Throwable t) {
-            host.message("页内播放启动失败："
-                    + t.getClass().getSimpleName()
-                    + "，请升级 Koreplay 后重试");
+            host.message("页内播放启动失败，请重试；"
+                    + "仍不行请升级 Koreplay 到 2027.01.02 后再播");
         }
     }
 
-    /** 反射实例化宿主页内播放器；旧宿主没有该类返回 null 明示升级。 */
-    private View ensureInlinePlayer(List<Db.Actress> actresses) {
+    /**
+     * 反射实例化宿主页内播放器一次并强转契约接口，之后全部
+     * 编译期调用。旧宿主没有该类、或类在但不实现契约（方法曾被
+     * R8 裁掉的那一版）都归为不支持，纯中文明示升级，不露
+     * 英文异常原文；其它失败同样中文明示。
+     */
+    private InlinePlayer ensureInlinePlayer() {
         if (inlinePlayer != null) return inlinePlayer;
+        if (inlineUnsupported) return null;
         try {
             Class<?> type = Class.forName(
                     "com.github.tvbox.osc.mobile.plugins.vpm"
                             + ".VpmInlinePlayerView");
-            View player = (View) type
+            Object instance = type
                     .getConstructor(android.content.Context.class)
                     .newInstance(ctx);
-            java.util.function.Consumer<String> listener = event -> {
+            InlinePlayer player = (InlinePlayer) instance;
+            player.setEventListener(event -> {
                 try {
                     JSONObject obj = new JSONObject(event);
                     String kind = obj.optString("type");
                     int index = obj.optInt("index", -1);
                     if ("line".equals(kind)) {
+                        if (expectedLine >= 0 && index != expectedLine
+                                && index >= 0 && index < lines.size()) {
+                            host.message("上一条线路播放失败，"
+                                    + "已自动换到第 " + (index + 1)
+                                    + " 条线路：" + lines.get(index).label);
+                        }
+                        expectedLine = index;
                         currentLine = index;
                     } else if ("error".equals(kind)) {
                         if (index >= 0 && index < lines.size()) {
@@ -410,12 +433,14 @@ final class WorkDetailPage extends Pages.BasePage {
                     }
                 } catch (Throwable ignored) {
                 }
-            };
-            type.getMethod("setEventListener",
-                    java.util.function.Consumer.class)
-                    .invoke(player, listener);
+            });
+            inlinePlayerView = (View) instance;
             inlinePlayer = player;
             return player;
+        } catch (ClassNotFoundException | NoClassDefFoundError
+                | ClassCastException | NoSuchMethodError e) {
+            inlineUnsupported = true;
+            return null;
         } catch (Throwable t) {
             return null;
         }
@@ -423,23 +448,14 @@ final class WorkDetailPage extends Pages.BasePage {
 
     /** 把页内播放器挂进当前海报区（render 重建时从旧容器摘下复用）。 */
     private void attachInlinePlayer() {
-        if (inlinePlayer == null || posterBox == null) return;
-        ViewGroup parent = (ViewGroup) inlinePlayer.getParent();
+        if (inlinePlayerView == null || posterBox == null) return;
+        ViewGroup parent = (ViewGroup) inlinePlayerView.getParent();
         if (parent == posterBox) return;
-        if (parent != null) parent.removeView(inlinePlayer);
+        if (parent != null) parent.removeView(inlinePlayerView);
         posterBox.removeAllViews();
-        posterBox.addView(inlinePlayer, new FrameLayout.LayoutParams(
+        posterBox.addView(inlinePlayerView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-    }
-
-    private void callInline(String method) {
-        if (inlinePlayer == null) return;
-        try {
-            inlinePlayer.getClass().getMethod(method)
-                    .invoke(inlinePlayer);
-        } catch (Throwable ignored) {
-        }
     }
 
     @Override
@@ -447,26 +463,34 @@ final class WorkDetailPage extends Pages.BasePage {
         // 全屏先退全屏留在详情；非全屏返回停播后退页
         if (inlinePlayer != null) {
             try {
-                Object consumed = inlinePlayer.getClass()
-                        .getMethod("exitFullscreenIfNeeded")
-                        .invoke(inlinePlayer);
-                if (Boolean.TRUE.equals(consumed)) return true;
+                if (inlinePlayer.exitFullscreenIfNeeded()) return true;
+                inlinePlayer.stopPlayback();
             } catch (Throwable ignored) {
             }
         }
-        callInline("stopPlayback");
         return false;
     }
 
     @Override
     public void onHidden() {
-        callInline("stopPlayback");
+        if (inlinePlayer != null) {
+            try {
+                inlinePlayer.stopPlayback();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     @Override
     public void destroy() {
-        callInline("releasePlayer");
+        if (inlinePlayer != null) {
+            try {
+                inlinePlayer.releasePlayer();
+            } catch (Throwable ignored) {
+            }
+        }
         inlinePlayer = null;
+        inlinePlayerView = null;
         super.destroy();
     }
 

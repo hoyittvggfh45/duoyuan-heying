@@ -13,6 +13,7 @@ import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -65,8 +66,21 @@ internal class VpmPageHost(
     private val inheritHostTheme: Boolean,
     private val systemBarsAllowed: Boolean,
     private val isSheet: Boolean,
-    private val backAction: () -> Unit,
+    private var backAction: () -> Unit,
 ) : PageHost {
+
+    /**
+     * 内嵌页栈导航口（bottomTab 页签容器注入）：非空时 openPage/
+     * openSheet 在当前页签内压栈切换，不再推独立全屏页（底栏
+     * 常驻）。返回 true 表示已在页内处理；false 回落独立页。
+     * 独立页/插槽/皮肤首页不注入，行为不变。
+     */
+    internal var embeddedNavigator: ((String, String) -> Boolean)? = null
+
+    /** 页签容器复用时刷新根页返回动作（闭包捕获的 tab 状态以最新为准）。 */
+    internal fun updateBackAction(action: () -> Unit) {
+        backAction = action
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newCachedThreadPool { action ->
@@ -171,6 +185,8 @@ internal class VpmPageHost(
     }
 
     override fun openPage(route: String, instanceId: String) {
+        // bottomTab 页签内下钻：当前页面内压栈，底栏不消失。
+        if (embeddedNavigator?.invoke(route, instanceId) == true) return
         VpmRuntime.openModulePage(
             activity, moduleId, route, instanceId, selectionData,
             sheet = false, slotPath = path, detail = detailHost,
@@ -178,6 +194,7 @@ internal class VpmPageHost(
     }
 
     override fun openSheet(route: String, instanceId: String) {
+        if (embeddedNavigator?.invoke(route, instanceId) == true) return
         VpmRuntime.openModulePage(
             activity, moduleId, route, instanceId, selectionData,
             sheet = true, slotPath = path, detail = detailHost,
@@ -648,8 +665,32 @@ internal class VpmNavigationHost(private val moduleId: String) : NavigationHost 
 }
 
 /**
- * 内嵌模块页容器：attach/detach 驱动 onVisible/onHidden，
- * 模块停用/卸载或 Activity 销毁时 destroy 并撤下视图。
+ * 内嵌模块页的一层：页面 + 其 PageHost + 根视图 + 路由键。
+ * 页栈内每层独立 host（instanceId/selection/launch 各归各层），
+ * 与独立页 VpmPageActivity 一层一个 host 同口径。
+ */
+internal class VpmStackEntry(
+    val page: ModulePage,
+    val host: VpmPageHost,
+    val view: View,
+    val route: String,
+    val instanceId: String,
+) {
+    val key: String get() = route + '\n' + instanceId
+}
+
+/**
+ * 内嵌模块页容器：attach/detach 驱动栈顶 onVisible/onHidden，
+ * 模块停用/卸载或 Activity 销毁时逐层 destroy 并撤下视图。
+ *
+ * bottomTab 页签容器带页栈（[entryFactory] 非空）：模块内
+ * openPage/openSheet 在当前页签内压栈切换内容，底栏常驻、
+ * 不推独立全屏页；返回先问栈顶 page.onBack()（详情全屏先退
+ * 全屏），再逐级弹栈，弹到根页后返回才离开模块。压栈时下层
+ * onHidden（详情页内播放器停播），弹栈销毁栈顶（播放器释放）、
+ * 下层 onVisible 复显原列表状态；切走底栏 tab 整栈 onHidden，
+ * 切回原栈复显。非页签内嵌（插槽/皮肤首页）不带页栈，单页
+ * 行为不变，openPage 仍走独立页。
  *
  * 顶部安全区归容器管（与独立页 VpmPageActivity 同口径）：非沉浸
  * （edgeToEdge=false）页面默认宿主已让开状态栏，safeInsets() 恒
@@ -665,18 +706,31 @@ internal class VpmNavigationHost(private val moduleId: String) : NavigationHost 
 internal class VpmEmbeddedPageView(
     private val activity: Activity,
     private val moduleId: String,
-    private val page: ModulePage,
-    private val host: VpmPageHost,
+    rootPage: ModulePage,
+    rootHost: VpmPageHost,
     content: View,
-    fillHeight: Boolean,
+    private val fillHeight: Boolean,
+    rootRoute: String = "",
+    rootInstanceId: String = "",
+    private val entryFactory: ((String, String, () -> Unit) -> VpmStackEntry?)? = null,
+    private val onClosed: (() -> Unit)? = null,
 ) : FrameLayout(activity) {
 
-    /** 全高非沉浸内嵌页：容器吃状态栏高度，页面整行下移避开信号/电量区。 */
-    private val applyTopInset =
-        fillHeight && !host.isInlineSlot() && !host.edgeToEdgeEnabled
+    private val stack = VpmPageStack(
+        VpmStackEntry(rootPage, rootHost, content, rootRoute, rootInstanceId),
+    ) { it.key }
+
+    /** 容器所属 Activity（页签容器缓存复用时核对，防跨 Activity 复用）。 */
+    internal val ownerActivity: Activity get() = activity
+
+    internal val isDestroyed: Boolean get() = destroyed
+
+    /** 当前栈深（根页=1），诊断/测试口。 */
+    internal val stackDepth: Int get() = stack.depth
 
     private var shown = false
     private var destroyed = false
+    private var lastInsets = Rect()
     private val moduleListener = Runnable {
         if (!VpmRuntime.isModuleEnabled(moduleId)) close()
     }
@@ -694,16 +748,19 @@ internal class VpmEmbeddedPageView(
         }
     }
 
+    /** 全高非沉浸内嵌页：容器吃状态栏高度，页面整行下移避开信号/电量区。 */
+    private fun applyTopInset(): Boolean {
+        val top = stack.top()
+        return fillHeight && !top.host.isInlineSlot() && !top.host.edgeToEdgeEnabled
+    }
+
     init {
-        (content.parent as? ViewGroup)?.removeView(content)
-        addView(
-            content,
-            LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (fillHeight) ViewGroup.LayoutParams.MATCH_PARENT
-                else ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
+        showEntry(stack.top())
+        if (entryFactory != null) {
+            stack.top().host.embeddedNavigator = { route, instanceId ->
+                push(route, instanceId)
+            }
+        }
         listenerRegistration = VpmRuntime.addModuleListener(moduleListener)
         application?.registerActivityLifecycleCallbacks(activityCallbacks)
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
@@ -725,21 +782,141 @@ internal class VpmEmbeddedPageView(
                     androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
                     androidx.core.view.WindowInsetsCompat.Type.ime()
             )
-            host.updateInsets(Rect(safe.left, safe.top, safe.right, safe.bottom))
-            if (applyTopInset) {
+            lastInsets = Rect(safe.left, safe.top, safe.right, safe.bottom)
+            // 栈内各层 host 同步 inset，弹栈复显的下层不吃旧值。
+            for (entry in stack.entries()) entry.host.updateInsets(Rect(lastInsets))
+            if (applyTopInset()) {
                 val top = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.statusBars() or
                         androidx.core.view.WindowInsetsCompat.Type.displayCutout()
                 ).top
                 if (paddingTop != top) setPadding(0, top, 0, 0)
+            } else if (paddingTop != 0) {
+                setPadding(0, 0, 0, 0)
             }
             insets
         }
     }
 
+    /** 把一层挂为当前显示层（摘旧层视图但保留其页面状态）。 */
+    private fun showEntry(entry: VpmStackEntry) {
+        removeAllViews()
+        (entry.view.parent as? ViewGroup)?.removeView(entry.view)
+        // 透明根视图的下钻页垫宿主背景，防透出下层/壁纸串页。
+        if (entry.view.background == null && stack.depth > 1) {
+            entry.view.setBackgroundColor(VpmColors.get(activity, "background"))
+        }
+        addView(
+            entry.view,
+            LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (fillHeight) ViewGroup.LayoutParams.MATCH_PARENT
+                else ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        entry.host.updateInsets(Rect(lastInsets))
+        if (applyTopInset()) {
+            applyTopInsetFromWindow()
+        } else if (paddingTop != 0) {
+            setPadding(0, 0, 0, 0)
+        }
+    }
+
+    /**
+     * 页签内压栈下钻。建页失败返回 false，调用方回落独立页，
+     * 不让下钻无反应。连点同一条目（栈顶同 route+instance）
+     * 视为已处理，不叠相同页。
+     */
+    internal fun push(route: String, instanceId: String): Boolean {
+        val factory = entryFactory ?: return false
+        if (destroyed) return false
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            post { push(route, instanceId) }
+            return true
+        }
+        if (stack.top().key == route + '\n' + instanceId) return true
+        val entry = factory(route, instanceId) { popFromHost() } ?: return false
+        val previous = stack.top()
+        if (!stack.push(entry)) {
+            // 理论上已被上方同 key 拦截；兜底释放刚建的层。
+            entry.host.close()
+            ModuleCalls.run(moduleId, "page.destroy") { entry.page.destroy() }
+            return true
+        }
+        entry.host.embeddedNavigator = { nextRoute, nextInstance ->
+            push(nextRoute, nextInstance)
+        }
+        hideKeyboardFrom(previous.view)
+        if (shown) {
+            previous.host.setVisible(false)
+            ModuleCalls.run(moduleId, "page.onHidden") { previous.page.onHidden() }
+        }
+        showEntry(entry)
+        if (shown) {
+            entry.host.setVisible(true)
+            ModuleCalls.run(moduleId, "page.onVisible") { entry.page.onVisible() }
+        }
+        return true
+    }
+
+    /** 页面自己调 host.back()：直接弹一层（根层走根返回动作）。 */
+    private fun popFromHost() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            post { popFromHost() }
+            return
+        }
+        pop()
+    }
+
+    /**
+     * 系统返回分发（MobileRoot 在 bottomTab 页签时先问这里）：
+     * 栈顶 onBack 消费（如详情退全屏）或成功弹一层返回 true；
+     * 只剩根页且未消费返回 false，调用方离开模块回首页 tab。
+     */
+    internal fun handleBack(): Boolean {
+        if (destroyed) return false
+        val top = stack.top()
+        var consumed = false
+        ModuleCalls.run(moduleId, "page.onBack") { consumed = top.page.onBack() }
+        if (consumed) return true
+        return pop()
+    }
+
+    /** 离开一层时收键盘（搜索页返回列表不残留输入法）。 */
+    private fun hideKeyboardFrom(view: View) {
+        val focused = view.findFocus() ?: return
+        focused.clearFocus()
+        val imm = activity.getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(focused.windowToken, 0)
+    }
+
+    /** 弹栈顶并销毁（播放器随 destroy 释放），下层复显。 */
+    private fun pop(): Boolean {
+        val leaving = stack.pop() ?: return false
+        hideKeyboardFrom(leaving.view)
+        if (shown) {
+            leaving.host.setVisible(false)
+            ModuleCalls.run(moduleId, "page.onHidden") { leaving.page.onHidden() }
+        }
+        leaving.host.close()
+        ModuleCalls.run(moduleId, "page.destroy") { leaving.page.destroy() }
+        val current = stack.top()
+        showEntry(current)
+        if (shown) {
+            current.host.setVisible(true)
+            ModuleCalls.run(moduleId, "page.onVisible") { current.page.onVisible() }
+        }
+        return true
+    }
+
+    /** 页签容器复用时刷新根层返回动作。 */
+    internal fun updateRootBackAction(action: () -> Unit) {
+        stack.entries().firstOrNull()?.host?.updateBackAction(action)
+    }
+
     /** 从 Activity 窗口根 inset 读状态栏/挖孔顶部高度并落 padding（幂等）。 */
     private fun applyTopInsetFromWindow() {
-        if (!applyTopInset || destroyed) return
+        if (!applyTopInset() || destroyed) return
         val decor = activity.window?.decorView ?: return
         val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
             ?: return
@@ -753,25 +930,30 @@ internal class VpmEmbeddedPageView(
     private fun setShown(value: Boolean) {
         if (destroyed || shown == value) return
         shown = value
-        host.setVisible(value)
+        val top = stack.top()
+        top.host.setVisible(value)
         ModuleCalls.run(moduleId, if (value) "page.onVisible" else "page.onHidden") {
-            if (value) page.onVisible() else page.onHidden()
+            if (value) top.page.onVisible() else top.page.onHidden()
         }
     }
 
     fun close() {
         if (destroyed) return
         destroyed = true
-        if (shown) {
-            shown = false
-            ModuleCalls.run(moduleId, "page.onHidden") { page.onHidden() }
+        val entries = stack.drainTopDown()
+        entries.forEachIndexed { index, entry ->
+            if (shown && index == 0) {
+                ModuleCalls.run(moduleId, "page.onHidden") { entry.page.onHidden() }
+            }
+            entry.host.close()
+            ModuleCalls.run(moduleId, "page.destroy") { entry.page.destroy() }
         }
-        host.close()
-        ModuleCalls.run(moduleId, "page.destroy") { page.destroy() }
+        shown = false
         listenerRegistration?.let { runCatching { it.close() } }
         listenerRegistration = null
         application?.unregisterActivityLifecycleCallbacks(activityCallbacks)
         removeAllViews()
         (parent as? ViewGroup)?.removeView(this)
+        onClosed?.invoke()
     }
 }

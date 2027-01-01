@@ -1681,6 +1681,10 @@ fun MobileRoot() {
                     page = browseOrigin
                 }
             }
+            // bottomTab 模块页签（演员库）：返回先在模块页栈内逐级
+            // 回退（详情全屏先退全屏），弹到根页才离开模块回首页。
+            page == Page.Tabs && tab.vpmModuleId.isNotEmpty() &&
+                VpmRuntime.handleBottomTabBack(tab.vpmModuleId) -> Unit
             homeState.canGoBack -> homeVm.closeFolder()
             else -> tab = Tab.Home
         }

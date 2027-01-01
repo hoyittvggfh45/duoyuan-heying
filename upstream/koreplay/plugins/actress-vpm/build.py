@@ -21,13 +21,19 @@ import zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 KOREPLAY = os.path.abspath(os.path.join(ROOT, "..", ".."))
 SDK_JAR = os.path.join(KOREPLAY, "app-mobile/libs/module-sdk.jar")
+# 页内播放契约接口单一事实源：module-sdk 只有 jar 没有源码，接口源码
+# 放在宿主 app-mobile（SDK 命名空间），插件把同一源文件纳入 javac
+# 编译期对齐；运行时宿主类加载器父优先，包内副本永不被加载。
+INLINE_PLAYER_SRC = os.path.join(
+    KOREPLAY, "app-mobile/src/main/java/com/fongmi/vodplus/module/"
+    "player/InlinePlayer.java")
 JAVA_HOME = os.path.expanduser("~/workspace/tools/jdk-21.0.13+9")
 ANDROID_JAR = os.path.expanduser(
     "~/workspace/tools/android-sdk/platforms/android-35/android.jar")
 D8 = os.path.expanduser(
     "~/workspace/tools/android-sdk/build-tools/37.0.0/d8")
-VERSION = "1.1.3"
-VERSION_CODE = 5
+VERSION = "1.1.4"
+VERSION_CODE = 6
 KEY_PATH = os.environ.get(
     "ACTRESS_VPM_SIGNING_KEY",
     os.path.expanduser(
@@ -75,7 +81,7 @@ def main():
     for d in (plugin_classes, dex_out):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
-    plugin_srcs = []
+    plugin_srcs = [INLINE_PLAYER_SRC]
     for base, _, files in os.walk(os.path.join(ROOT, "src")):
         for name in files:
             if name.endswith(".java"):

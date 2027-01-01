@@ -343,3 +343,9 @@
 -keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.DHEC256 { <init>(); }
 -keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.UserAuthNone { <init>(); }
 -keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.UserAuthPassword { <init>(); }
+
+# 页内播放契约：插件只反射实例化 VpmInlinePlayerView 一次后强转
+# InlinePlayer 接口调用。R8 曾把反射调用的方法全裁掉致真机黑屏，
+# 实现类全类公开成员与契约接口整保，类上另有 @Keep 双保险。
+-keep class com.github.tvbox.osc.mobile.plugins.vpm.VpmInlinePlayerView { public *; }
+-keep class com.fongmi.vodplus.module.player.InlinePlayer { public *; }
