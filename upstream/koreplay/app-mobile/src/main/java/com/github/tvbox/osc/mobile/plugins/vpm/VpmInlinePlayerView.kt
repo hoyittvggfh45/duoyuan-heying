@@ -17,6 +17,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -196,7 +197,24 @@ class VpmInlinePlayerView(context: Context) : FrameLayout(context) {
 
     private fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
-        val exo = ExoPlayer.Builder(context.applicationContext).build().apply {
+        // 与宿主播放内核同口径：ffmpeg 扩展解码开（默认 OFF 会少解很多音轨），
+        // 建播放器时把 TCCL 切到宿主类加载器，保证扩展渲染器能被发现
+        val thread = Thread.currentThread()
+        val previousLoader = thread.contextClassLoader
+        thread.contextClassLoader = VpmInlinePlayerView::class.java.classLoader
+        val exo = try {
+            ExoPlayer.Builder(context.applicationContext)
+                .setRenderersFactory(
+                    DefaultRenderersFactory(context.applicationContext)
+                        .setExtensionRendererMode(
+                            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                        )
+                )
+                .build()
+        } finally {
+            thread.contextClassLoader = previousLoader
+        }.apply {
+            setHandleAudioBecomingNoisy(true)
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
