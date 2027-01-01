@@ -18,7 +18,7 @@ public final class ModuleManifest {
     public final JSONObject json;
     final java.util.List<ContentRule> handlers;
     final boolean lifecycle, inheritHostTheme;
-    /** 清单 bottomTab=true：宿主底栏最后一个位置挂该模块页签（演员库）。 */
+    /** 清单 bottomTab=true：宿主底栏设置正前方挂该模块页签（演员库，设置保持最后）。 */
     public final boolean bottomTab;
     final ModuleSkin skin;
 

@@ -26,8 +26,8 @@ ANDROID_JAR = os.path.expanduser(
     "~/workspace/tools/android-sdk/platforms/android-35/android.jar")
 D8 = os.path.expanduser(
     "~/workspace/tools/android-sdk/build-tools/37.0.0/d8")
-VERSION = "1.1.2"
-VERSION_CODE = 4
+VERSION = "1.1.3"
+VERSION_CODE = 5
 KEY_PATH = os.environ.get(
     "ACTRESS_VPM_SIGNING_KEY",
     os.path.expanduser(
@@ -99,8 +99,8 @@ def main():
     manifest = {
         "id": "com.fanren.actress",
         "name": "🔞演员库",
-        "description": "Koreplay 演员库原生插件：装上底栏最后一个位置出"
-                       "演员库页签，卸载连页签一起没、数据保留。作品流/"
+        "description": "Koreplay 演员库原生插件：装上底栏设置正前方出演员库"
+                       "页签（设置保持最后），卸载连页签一起没、数据保留。作品流/"
                        "女优名单/详情/标签分类/搜索/榜单+2026榜/导入"
                        "数据库（在线通用链+手动）/挂载库/收藏历史/"
                        "补全补链爬虫。数据库约148MB不打进插件包，在线"

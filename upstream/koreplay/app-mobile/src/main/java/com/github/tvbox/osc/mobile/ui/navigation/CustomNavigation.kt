@@ -113,10 +113,15 @@ internal fun NavigationItem.isVisibleIn(config: NavigationConfig): Boolean =
  * 在锚定之外照旧处理，设置恒显不可隐藏不动。无设置项时组落末尾
  * （可选区之后）。
  */
-internal fun anchorBottomTabKeys(keys: List<String>): List<String> {
-    val bottom = keys.filter { it.startsWith("vpmBottom:") }
+internal fun anchorBottomTabKeys(
+    keys: List<String>,
+    only: Set<String>? = null,
+): List<String> {
+    val bottom = keys.filter {
+        it.startsWith("vpmBottom:") && (only == null || it in only)
+    }
     if (bottom.isEmpty()) return keys
-    val rest = keys.filterNot { it.startsWith("vpmBottom:") }
+    val rest = keys.filterNot { it in bottom }
     val settingsIndex = rest.indexOf("settings")
     val insertAt = if (settingsIndex >= 0) settingsIndex else rest.size
     return rest.take(insertAt) + bottom + rest.drop(insertAt)
@@ -220,14 +225,19 @@ fun SharedNavigationBar(
         NavMotion.FOLLOW -> (260 * theme.motion.factor).toInt()
     }
     val context = LocalContext.current
-    val available = remember(items, config.order, config.hidden, config.optionalItems, config.itemOverrides, context) {
+    val available = remember(items, config.order, config.anchoredBottomTabKeys, config.hidden, config.optionalItems, config.itemOverrides, context) {
         val positions = config.order.withIndex().associate { it.value to it.index }
         val sorted = items.distinctBy { it.key }.filter { it.isVisibleIn(config) }
             .sortedBy { positions[it.key] ?: (config.order.size + items.indexOf(it)) }
             .map { item -> item.withOverride(config.itemOverrides[item.key], items, context) }
-        // bottomTab 页签（演员库）锚定在设置正前方，不随自定义排序漂移
+        // bottomTab 页签（演员库）只在未记水位时锚定到设置正前方
+        // （迁移落盘前一帧的兜底）；记过水位后完全按保存顺序显示，
+        // 用户手动拖到哪就是哪，不再弹回。
         val byKey = sorted.associateBy { it.key }
-        anchorBottomTabKeys(sorted.map { it.key }).mapNotNull { byKey[it] }
+        val pending = sorted.map { it.key }
+            .filter { it.startsWith("vpmBottom:") && it !in config.anchoredBottomTabKeys }
+            .toSet()
+        anchorBottomTabKeys(sorted.map { it.key }, pending).mapNotNull { byKey[it] }
     }
     val choose: (String) -> Unit = { key ->
         if (!preview && config.haptics && theme.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

@@ -1,6 +1,8 @@
 package com.fanren.actress;
 
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -15,9 +17,12 @@ import java.util.List;
 /**
  * 作品详情（二期）：封面/标题/番号/女优/标签/补全字段、
  * 多线路（库内 + 覆盖层补链 + 磁力）、剧照、相关作品。
- * 播放走 Koreplay PageHost.openMedia(ModuleMedia)：多线路
- * 一线一集（label 标来源、options 带 headers），宿主详情页
- * 换线播放；openMedia 不可用回落 play(url,title) 单线。
+ * 播放走当前页面内嵌播放器（用户令）：海报区即播放区，点海报键
+ * 在详情页内直接播，不跳播放器页、不关插件页。宿主
+ * VpmInlinePlayerView（media3 Exo 内核）经父类加载器反射实例化，
+ * 线路带 headers、失败自动换下一条、点单条线路页内切线；
+ * 旧宿主没有页内播放器时明示升级，不再走 openMedia 跳页旧链
+ * （真机实测只弹「正在打开播放器…」退回列表播不了）。
  * 磁力在 Koreplay 无边下边播引擎，详情保留磁力行并明示。
  * 进详情计 browse、起播计 play（count.report）。
  * 无库内线路时自动补链（详情自动补链写回覆盖层）。
@@ -33,6 +38,10 @@ final class WorkDetailPage extends Pages.BasePage {
     private JSONObject meta = new JSONObject();
     private boolean filling;
     private long resumePositionMs;
+    /** 页内播放器（宿主 VpmInlinePlayerView 反射实例），render 重建时复用不中断播放。 */
+    private View inlinePlayer;
+    private FrameLayout posterBox;
+    private int currentLine = -1;
 
     WorkDetailPage(String vodId, String dbPath) {
         this.vodId = vodId;
@@ -145,19 +154,29 @@ final class WorkDetailPage extends Pages.BasePage {
         String cover = !work.pic.isEmpty() ? work.pic
                 : meta.optString("cover", "");
         // 海报墙主播放键（用户令播放按钮要在海报墙）：点海报/大圆键
-        // 播第一条可用线路失败自动换线；下方粉按钮与线路列表保留。
-        col.addView(Ui.posterPlay(ctx, cover, host, 220, () -> {
-            if (lines.isEmpty()) {
-                host.message(filling
-                        ? "正在补链，稍等再点播放"
-                        : "暂无可播线路，正在去在线源补链…");
-                if (!filling) {
-                    fillLines(true, actresses, tags, related);
+        // 在当前页面海报区内直接播，失败自动换线；下方粉按钮与
+        // 线路列表保留，点单条线路页内切线。已起播时海报区换成
+        // 页内播放器，render 重建复用同一播放器不中断。
+        posterBox = new FrameLayout(ctx);
+        posterBox.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 220)));
+        if (inlinePlayer != null) {
+            attachInlinePlayer();
+        } else {
+            posterBox.addView(Ui.posterPlay(ctx, cover, host, 220, () -> {
+                if (lines.isEmpty()) {
+                    host.message(filling
+                            ? "正在补链，稍等再点播放"
+                            : "暂无可播线路，正在去在线源补链…");
+                    if (!filling) {
+                        fillLines(true, actresses, tags, related);
+                    }
+                } else {
+                    play(0, actresses);
                 }
-            } else {
-                play(0, actresses);
-            }
-        }));
+            }));
+        }
+        col.addView(posterBox);
         String title = work.title;
         if (title.equals(work.code())
                 && !meta.optString("title", "").isEmpty()) {
@@ -316,22 +335,25 @@ final class WorkDetailPage extends Pages.BasePage {
     }
 
 
-    /** Koreplay 多线路播放：openMedia 一线一集，失败回落单线。 */
+    /**
+     * 当前页面播放（用户令）：海报区换成宿主页内播放器直接播，
+     * 不跳播放器页、不关插件页。失败自动换下一条在宿主播放器内
+     * 完成；全部失败事件回来明示并记死链。
+     */
     private void play(int startIndex, List<Db.Actress> actresses) {
         if (lines.isEmpty()) {
             host.message("暂无可播线路，先补链");
             return;
         }
+        View player = ensureInlinePlayer(actresses);
+        if (player == null) {
+            host.message("当前 Koreplay 版本不支持页内播放，"
+                    + "请升级到 2027.01.01 后再播");
+            return;
+        }
         try {
-            com.fongmi.vodplus.module.media.ModuleMedia.Builder media =
-                    com.fongmi.vodplus.module.media.ModuleMedia.builder()
-                            .id("actress:" + work.code())
-                            .title(work.title)
-                            .poster(!work.pic.isEmpty() ? work.pic
-                                    : meta.optString("cover", ""))
-                            .description(meta.optString("intro", ""));
-            for (int i = 0; i < lines.size(); i++) {
-                Db.Line line = lines.get(i);
+            JSONArray arr = new JSONArray();
+            for (Db.Line line : lines) {
                 JSONObject headers = new JSONObject();
                 for (java.util.Map.Entry<String, String> e
                         : line.headers.entrySet()) {
@@ -340,40 +362,112 @@ final class WorkDetailPage extends Pages.BasePage {
                 if (headers.length() == 0) {
                     headers.put("User-Agent", Crawler.UA);
                 }
-                JSONObject options = new JSONObject();
-                options.put("headers", headers);
-                // 集名统一「播放」：线路名标来源，换线匹配靠单集对应，
-                // 集名带来源名会让宿主按集名匹配永远对不上。
-                com.fongmi.vodplus.module.media.ModuleEpisode episode =
-                        com.fongmi.vodplus.module.media.ModuleEpisode
-                                .direct("line-" + i, "播放", line.url)
-                                .options(options);
-                media.addLine(com.fongmi.vodplus.module.media.ModuleLine
-                        .builder(line.label).addEpisode(episode).build());
-                if (i == startIndex) {
-                    media.start(line.label, "line-" + i);
-                }
+                JSONObject item = new JSONObject();
+                item.put("label", line.label);
+                item.put("url", line.url);
+                item.put("headers", headers);
+                arr.put(item);
             }
-            host.message("正在打开播放器…");
-            host.openMedia(media.build());
+            attachInlinePlayer();
+            player.getClass()
+                    .getMethod("setLines", String.class, int.class,
+                            String.class)
+                    .invoke(player, arr.toString(), startIndex,
+                            work.title);
             reportCount("play", actresses);
             recordHistory();
         } catch (Throwable t) {
-            // 不静默：明示原因后回落单线直播，回落再失败也明示。
-            host.message("多线路播放失败（"
+            host.message("页内播放启动失败："
                     + t.getClass().getSimpleName()
-                    + "），改播单条线路");
-            try {
-                host.play(lines.get(startIndex).url, work.title);
-            } catch (Throwable t2) {
-                host.message("播放失败："
-                        + t2.getClass().getSimpleName()
-                        + "，请换一条线路或补链");
-                return;
-            }
-            reportCount("play", actresses);
-            recordHistory();
+                    + "，请升级 Koreplay 后重试");
         }
+    }
+
+    /** 反射实例化宿主页内播放器；旧宿主没有该类返回 null 明示升级。 */
+    private View ensureInlinePlayer(List<Db.Actress> actresses) {
+        if (inlinePlayer != null) return inlinePlayer;
+        try {
+            Class<?> type = Class.forName(
+                    "com.github.tvbox.osc.mobile.plugins.vpm"
+                            + ".VpmInlinePlayerView");
+            View player = (View) type
+                    .getConstructor(android.content.Context.class)
+                    .newInstance(ctx);
+            java.util.function.Consumer<String> listener = event -> {
+                try {
+                    JSONObject obj = new JSONObject(event);
+                    String kind = obj.optString("type");
+                    int index = obj.optInt("index", -1);
+                    if ("line".equals(kind)) {
+                        currentLine = index;
+                    } else if ("error".equals(kind)) {
+                        if (index >= 0 && index < lines.size()) {
+                            Overlay.markDead(work.code(),
+                                    lines.get(index).url);
+                        }
+                        host.message(obj.optString("message",
+                                "播放失败，请换一条线路或补链"));
+                    }
+                } catch (Throwable ignored) {
+                }
+            };
+            type.getMethod("setEventListener",
+                    java.util.function.Consumer.class)
+                    .invoke(player, listener);
+            inlinePlayer = player;
+            return player;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 把页内播放器挂进当前海报区（render 重建时从旧容器摘下复用）。 */
+    private void attachInlinePlayer() {
+        if (inlinePlayer == null || posterBox == null) return;
+        ViewGroup parent = (ViewGroup) inlinePlayer.getParent();
+        if (parent == posterBox) return;
+        if (parent != null) parent.removeView(inlinePlayer);
+        posterBox.removeAllViews();
+        posterBox.addView(inlinePlayer, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private void callInline(String method) {
+        if (inlinePlayer == null) return;
+        try {
+            inlinePlayer.getClass().getMethod(method)
+                    .invoke(inlinePlayer);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public boolean onBack() {
+        // 全屏先退全屏留在详情；非全屏返回停播后退页
+        if (inlinePlayer != null) {
+            try {
+                Object consumed = inlinePlayer.getClass()
+                        .getMethod("exitFullscreenIfNeeded")
+                        .invoke(inlinePlayer);
+                if (Boolean.TRUE.equals(consumed)) return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        callInline("stopPlayback");
+        return false;
+    }
+
+    @Override
+    public void onHidden() {
+        callInline("stopPlayback");
+    }
+
+    @Override
+    public void destroy() {
+        callInline("releasePlayer");
+        inlinePlayer = null;
+        super.destroy();
     }
 
     private long startPositionMs() {

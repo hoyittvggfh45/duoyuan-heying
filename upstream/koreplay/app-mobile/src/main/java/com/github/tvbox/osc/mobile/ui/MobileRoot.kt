@@ -30,6 +30,8 @@ import com.github.tvbox.osc.mobile.ui.theme.NavQuickAction
 import com.github.tvbox.osc.mobile.ui.theme.NavMotion
 import com.github.tvbox.osc.mobile.ui.theme.MotionSpeed
 import com.github.tvbox.osc.mobile.ui.theme.LocalThemeConfig
+import com.github.tvbox.osc.mobile.ui.theme.ThemeState
+import com.github.tvbox.osc.mobile.ui.theme.migrateBottomTabOrder
 import com.github.tvbox.osc.mobile.ui.theme.isDarkTone
 import com.github.tvbox.osc.mobile.ui.theme.UiStyle
 import com.github.tvbox.osc.mobile.ui.theme.WithUiStyle
@@ -645,6 +647,19 @@ fun MobileRoot() {
             com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems() +
             items.filter { it.key in bottomKeys } +
             items.filter { it.key == Tab.Settings.key }
+    }
+    // 存量自定义排序一次性迁移：未记水位的 bottomTab（演员库）自动
+    // 移到设置正前方并落盘水位，覆盖升级不用手动改排序或清数据；
+    // 记过水位后完全尊重用户手动排序。无待迁移 key 时不写配置。
+    val bottomTabKeys = vpmBottomTabs.map { it.key }
+    LaunchedEffect(bottomTabKeys, navigationConfig.anchoredBottomTabKeys) {
+        if (bottomTabKeys.any { it !in navigationConfig.anchoredBottomTabKeys }) {
+            ThemeState.updateNavigation { config ->
+                migrateBottomTabOrder(
+                    config, bottomTabKeys, navigationItems.map { it.key },
+                )
+            }
+        }
     }
     // 非自定义底栏/侧栏（BottomNavBar/SideNavRail）同序：bottomTab 组在设置正前方、设置最后。
     val availableTabs = ((Tab.all + vpmTabEntries).sortedBy { it.order } + vpmBottomTabs).let { tabs ->

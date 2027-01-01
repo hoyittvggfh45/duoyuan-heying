@@ -72,6 +72,7 @@ object NavigationCodec {
             addProperty("quickAction", c.quickAction.name)
             add("optionalItems", strings(c.optionalItems))
             add("order", strings(c.order))
+            add("anchoredBottomTabKeys", strings(c.anchoredBottomTabKeys))
             add("hidden", strings(c.hidden))
             add("overflow", strings(c.overflow))
             add("itemOverrides", JsonObject().apply {
@@ -133,6 +134,9 @@ object NavigationCodec {
             quickAction = o.enumValue("quickAction", d.quickAction),
             optionalItems = o.list("optionalItems", d.optionalItems.toList()).toSet(),
             order = o.list("order", d.order),
+            anchoredBottomTabKeys = o.list(
+                "anchoredBottomTabKeys", d.anchoredBottomTabKeys.toList(),
+            ).toSet(),
             hidden = o.list("hidden", d.hidden.toList()).toSet(),
             overflow = o.list("overflow", d.overflow.toList()).toSet(),
             itemOverrides = o.obj("itemOverrides")?.entrySet()?.asSequence()?.take(256)?.mapNotNull { (id, element) ->

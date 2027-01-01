@@ -92,6 +92,13 @@ data class NavigationConfig(
     /** Optional built-in destinations are opt-in, so upgrades preserve the existing bar. */
     val optionalItems: Set<String> = emptySet(),
     val order: List<String> = emptyList(),
+    /**
+     * 已自动锚定过一次的 bottomTab 页签 key（vpmBottom: 前缀，如演员库）。
+     * 存量旧排序里演员库在设置之后或不在列表里，升级后逐 key 一次性
+     * 迁移到设置正前方并记水位；记过水位的以后完全尊重用户手动排序，
+     * 不再弹回。新装的 bottomTab 不在水位集里，同样自动锚定一次。
+     */
+    val anchoredBottomTabKeys: Set<String> = emptySet(),
     val hidden: Set<String> = emptySet(),
     val overflow: Set<String> = emptySet(),
     val itemOverrides: Map<String, NavItemOverride> = emptyMap(),
@@ -189,6 +196,8 @@ fun normalizeNavigation(config: NavigationConfig): NavigationConfig {
         indicatorBorder = config.indicatorBorder.takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: defaults.indicatorBorder,
         optionalItems = keys(config.optionalItems).toSet(),
         order = keys(config.order),
+        anchoredBottomTabKeys = keys(config.anchoredBottomTabKeys)
+            .filter { it.startsWith("vpmBottom:") }.toSet(),
         hidden = hidden,
         overflow = overflow,
         itemOverrides = config.itemOverrides.entries.asSequence().mapNotNull { (key, value) ->
@@ -261,6 +270,7 @@ fun NavigationConfig.withPreset(preset: NavigationPreset): NavigationConfig {
         quickAction = quickAction,
         optionalItems = optionalItems,
         order = order,
+        anchoredBottomTabKeys = anchoredBottomTabKeys,
         hidden = hidden,
         overflow = overflow,
         itemOverrides = itemOverrides,
@@ -281,4 +291,37 @@ fun NavigationConfig.withPreset(preset: NavigationPreset): NavigationConfig {
         NavigationPreset.SPLIT -> base.copy(layout = NavLayout.SPLIT, labels = NavLabels.NEVER,
             heightDp = 56, indicator = NavIndicator.PILL)
     }
+}
+
+/**
+ * bottomTab 页签（演员库等）存量排序一次性迁移：未记水位的 key
+ * 从保存顺序里摘出、按组内顺序（演员库组内最后）插入设置正前方，
+ * 设置保持最后，其余 key 相对顺序与 hidden/overflow 一律不动，
+ * 迁移完记水位。已记水位的 key 原样尊重用户手动排序，永不弹回。
+ *
+ * - [bottomKeys] 当前已装 bottomTab 页签 key，组内顺序即传入顺序。
+ * - [defaultKeys] 当前默认顺序全部 key：保存顺序非空但缺设置或缺
+ *   新页签时先物化整表再锚定，保证紧贴设置而不是只排在设置之前。
+ * - 保存顺序为空表示从未自定义：不物化整表，只记水位，默认顺序
+ *   本来就是演员库在设置前方，用户第一次拖动时按正确顺序生成整表。
+ * - 升级前曾故意把演员库拖到最后与旧默认无法区分，会被迁移一次；
+ *   迁移后再拖到最后永久尊重。恢复默认排序/重置导航水位清空，
+ *   演员库重新回到设置前方，符合重置语义。
+ */
+internal fun migrateBottomTabOrder(
+    config: NavigationConfig,
+    bottomKeys: List<String>,
+    defaultKeys: List<String>,
+): NavigationConfig {
+    val pending = bottomKeys.distinct()
+        .filter { it.startsWith("vpmBottom:") && it !in config.anchoredBottomTabKeys }
+    if (pending.isEmpty()) return config
+    val anchored = config.anchoredBottomTabKeys + pending
+    if (config.order.isEmpty()) return config.copy(anchoredBottomTabKeys = anchored)
+    val materialized = (config.order + defaultKeys).distinct()
+    val rest = materialized.filterNot { it in pending }
+    val settingsIndex = rest.indexOf("settings")
+    val insertAt = if (settingsIndex >= 0) settingsIndex else rest.size
+    val order = rest.take(insertAt) + pending + rest.drop(insertAt)
+    return config.copy(order = order, anchoredBottomTabKeys = anchored)
 }

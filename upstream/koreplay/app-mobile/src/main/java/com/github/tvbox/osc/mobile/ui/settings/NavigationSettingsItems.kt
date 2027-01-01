@@ -40,6 +40,7 @@ import coil3.compose.AsyncImage
 import com.github.tvbox.osc.mobile.ui.navigation.NavIconHistory
 import com.github.tvbox.osc.mobile.ui.navigation.NavigationIconImages
 import com.github.tvbox.osc.mobile.ui.navigation.NavigationItem
+import com.github.tvbox.osc.mobile.ui.navigation.anchorBottomTabKeys
 import com.github.tvbox.osc.mobile.ui.navigation.isVisibleIn
 import com.github.tvbox.osc.mobile.ui.navigation.withOverride
 import com.github.tvbox.osc.mobile.ui.theme.*
@@ -59,7 +60,13 @@ internal fun NavigationItemsPanel(c: NavigationConfig, items: List<NavigationIte
     val context = LocalContext.current
     var editing by remember { mutableStateOf<NavigationItem?>(null) }
     var dragging by remember { mutableStateOf<String?>(null) }
-    val order = (c.order + items.map { it.key }).distinct()
+    // 与主栏同口径：未记水位的 bottomTab（演员库）显示在设置正前方，
+    // 记过水位后按保存顺序，列表/预览/主栏三处一致。
+    val baseOrder = (c.order + items.map { it.key }).distinct()
+    val pendingBottom = baseOrder
+        .filter { it.startsWith("vpmBottom:") && it !in c.anchoredBottomTabKeys }
+        .toSet()
+    val order = anchorBottomTabKeys(baseOrder, pendingBottom)
     val ordered = items.sortedBy { order.indexOf(it.key) }
     val currentOrder by rememberUpdatedState(order)
     val currentItems by rememberUpdatedState(ordered)

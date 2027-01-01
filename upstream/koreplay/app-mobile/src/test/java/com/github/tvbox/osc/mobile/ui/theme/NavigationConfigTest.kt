@@ -354,4 +354,72 @@ class NavigationConfigTest {
         assertEquals(custom.startupKey, flat.startupKey)
         assertEquals(flat, flat.withPreset(NavigationPreset.FLAT))
     }
+
+    @Test fun bottomTabOrderMigratesOnceBeforeSettingsThenRespectsManualOrder() {
+        val actress = "vpmBottom:com.fanren.actress"
+        val defaults = listOf("home", "channel", "vpmExtensions", actress, "settings")
+        // 存量旧顺序演员库在设置之后：一次性迁到设置正前方，其余相对顺序不变
+        val legacy = NavigationConfig(
+            order = listOf("home", "channel", "settings", actress),
+            hidden = setOf("channel"),
+        )
+        val migrated = migrateBottomTabOrder(legacy, listOf(actress), defaults)
+        assertEquals(
+            listOf("home", "channel", "vpmExtensions", actress, "settings"),
+            migrated.order,
+        )
+        assertEquals(setOf(actress), migrated.anchoredBottomTabKeys)
+        assertEquals(setOf("channel"), migrated.hidden)
+        // 保存列表不含演员库（新装追加到最后的形态）：插入设置正前方
+        val missing = migrateBottomTabOrder(
+            NavigationConfig(order = listOf("home", "settings")),
+            listOf(actress), defaults,
+        )
+        assertEquals(
+            listOf("home", "channel", "vpmExtensions", actress, "settings"),
+            missing.order,
+        )
+        // 从未自定义（order 空）：只记水位，不物化整表
+        val fresh = migrateBottomTabOrder(NavigationConfig(), listOf(actress), defaults)
+        assertEquals(emptyList<String>(), fresh.order)
+        assertEquals(setOf(actress), fresh.anchoredBottomTabKeys)
+        // 已记水位后用户手动把演员库拖到最后：原样尊重，永不弹回
+        val manual = migrated.copy(
+            order = listOf("home", "settings", actress),
+        )
+        assertEquals(manual, migrateBottomTabOrder(manual, listOf(actress), defaults))
+        // 新 bottomTab 未记水位时只锚定新 key，已锚定的手动位置不动
+        val other = "vpmBottom:other"
+        val mixed = migrateBottomTabOrder(
+            manual, listOf(other, actress),
+            listOf("home", other, actress, "settings"),
+        )
+        assertEquals(listOf("home", other, "settings", actress), mixed.order)
+        assertEquals(setOf(actress, other), mixed.anchoredBottomTabKeys)
+        // 无 bottomTab 时不改配置
+        assertEquals(legacy, migrateBottomTabOrder(legacy, emptyList(), defaults))
+    }
+
+    @Test fun anchoredBottomTabKeysSurviveCodecAndPreset() {
+        val actress = "vpmBottom:com.fanren.actress"
+        val config = NavigationConfig(
+            order = listOf("home", actress, "settings"),
+            anchoredBottomTabKeys = setOf(actress),
+        )
+        val decoded = NavigationCodec.decode(NavigationCodec.encode(config))
+        assertEquals(setOf(actress), decoded?.anchoredBottomTabKeys)
+        // 旧 JSON 无水位字段：解码为空集，升级后由迁移补锚定
+        val legacyJson = com.google.gson.JsonParser.parseString(
+            """{"order":["home","settings","vpmBottom:com.fanren.actress"]}""",
+        ).asJsonObject
+        assertEquals(
+            emptySet<String>(),
+            NavigationCodec.decodeObject(legacyJson).anchoredBottomTabKeys,
+        )
+        // 外观预设保留水位，切换预设不重置手动排序
+        assertEquals(
+            setOf(actress),
+            config.withPreset(NavigationPreset.FLAT).anchoredBottomTabKeys,
+        )
+    }
 }
